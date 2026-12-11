@@ -1,0 +1,61 @@
+{
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "hosting": {
+    "public": "build/web",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ],
+    "headers": [
+      {
+        "source": "/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, no-store, must-revalidate, max-age=0"
+          },
+          {
+            "key": "Pragma",
+            "value": "no-cache"
+          },
+          {
+            "key": "Expires",
+            "value": "0"
+          }
+        ]
+      }
+    ]
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "mc-tactics",
+          "appId": "1:359561219691:android:145c6f621b55681f40eb2e",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "mc-tactics",
+          "configurations": {
+            "android": "1:359561219691:android:145c6f621b55681f40eb2e",
+            "ios": "1:359561219691:ios:b59d5a24c271521840eb2e",
+            "macos": "1:359561219691:ios:b59d5a24c271521840eb2e",
+            "web": "1:359561219691:web:7b92c3a23dc4fe1640eb2e",
+            "windows": "1:359561219691:web:6f17a32a87592fd040eb2e"
+          }
+        }
+      }
+    }
+  }
+}

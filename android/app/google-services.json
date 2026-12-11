@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "359561219691",
+    "project_id": "mc-tactics",
+    "storage_bucket": "mc-tactics.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:359561219691:android:145c6f621b55681f40eb2e",
+        "android_client_info": {
+          "package_name": "com.example.mc_tactics_camilnet"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDe2-k7bpAAy19SGtZocBeoz6kAez1bi6Q"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
