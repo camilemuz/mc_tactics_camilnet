@@ -3,6 +3,15 @@ import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'datos_demostracion.dart';
 
+double _round2(double n) => (n * 100).roundToDouble() / 100;
+double _round1(double n) => (n * 10).roundToDouble() / 10;
+
+String _normalizarPosicionLinea(String pos) {
+  final p = pos.trim().toUpperCase();
+  if (p == 'POR' || p == 'ARQ') return 'ARQ';
+  return p.isEmpty ? 'MED' : p;
+}
+
 enum RolUsuario { entrenador, jugador }
 
 enum Tendencia { enAlza, estable, enBaja }
@@ -47,6 +56,7 @@ class PartidoFecha {
 class ActuacionPartido {
   final String partidoId;
   final String jugadorId;
+  final String posicion;
   final int minutosJugados;
 
   // Acciones positivas
@@ -73,6 +83,7 @@ class ActuacionPartido {
   ActuacionPartido({
     required this.partidoId,
     required this.jugadorId,
+    this.posicion = '',
     required this.minutosJugados,
     this.pl = 0,
     this.hc = 0,
@@ -111,7 +122,7 @@ class ActuacionPartido {
       : 0.0;
 
   double get indiceP90 => minutosJugados > 0
-      ? (indiceNeto / minutosJugados) * 90.0
+      ? _round2((indiceNeto / minutosJugados) * 90.0)
       : 0.0;
 }
 
@@ -188,30 +199,40 @@ class RegistroPartido {
   int get indiceNeto => totalPositivas - totalNegativas;
   int get indice => indiceNeto;
 
-  double get plProm => partidosJugados > 0 ? pl / partidosJugados : 0;
-  double get hcProm => partidosJugados > 0 ? hc / partidosJugados : 0;
-  double get raProm => partidosJugados > 0 ? ra / partidosJugados : 0;
-  double get gProm => partidosJugados > 0 ? g / partidosJugados : 0;
-  double get ceProm => partidosJugados > 0 ? ce / partidosJugados : 0;
-  double get gcProm => partidosJugados > 0 ? gc / partidosJugados : 0;
-  double get rbProm => partidosJugados > 0 ? rb / partidosJugados : 0;
-  double get frProm => partidosJugados > 0 ? fr / partidosJugados : 0;
+  double get plProm => partidosJugados > 0 ? _round2(pl / partidosJugados) : 0.0;
+  double get hcProm => partidosJugados > 0 ? _round2(hc / partidosJugados) : 0.0;
+  double get raProm => partidosJugados > 0 ? _round2(ra / partidosJugados) : 0.0;
+  double get gProm  => partidosJugados > 0 ? _round2(g / partidosJugados) : 0.0;
+  double get ceProm => partidosJugados > 0 ? _round2(ce / partidosJugados) : 0.0;
+  double get gcProm => partidosJugados > 0 ? _round2(gc / partidosJugados) : 0.0;
+  double get rbProm => partidosJugados > 0 ? _round2(rb / partidosJugados) : 0.0;
+  double get frProm => partidosJugados > 0 ? _round2(fr / partidosJugados) : 0.0;
 
-  double get pbProm => partidosJugados > 0 ? pb / partidosJugados : 0;
-  double get piProm => partidosJugados > 0 ? pi / partidosJugados : 0;
-  double get fcProm => partidosJugados > 0 ? fc / partidosJugados : 0;
+  double get pbProm => partidosJugados > 0 ? _round2(pb / partidosJugados) : 0.0;
+  double get piProm => partidosJugados > 0 ? _round2(pi / partidosJugados) : 0.0;
+  double get fcProm => partidosJugados > 0 ? _round2(fc / partidosJugados) : 0.0;
 
-  double get accPosProm => partidosJugados > 0 ? totalPositivas / partidosJugados : 0;
-  double get accNegProm => partidosJugados > 0 ? totalNegativas / partidosJugados : 0;
-  double get indiceProm => partidosJugados > 0 ? indice / partidosJugados : 0;
+  // Exactos de 🎯 Perfil Individual y 🎖️ Constancia Individual (sin FR):
+  double get accPosProm => partidosJugados > 0 ? _round2(totalPositivas / partidosJugados) : 0.0;
+  double get accNegProm => partidosJugados > 0 ? _round2(totalNegativas / partidosJugados) : 0.0;
+  double get indicePromRaw => partidosJugados > 0 ? indice / partidosJugados : 0.0;
+  double get indiceProm => _round2(indicePromRaw);
+
+  // Exactos de 🏆 Comparativa Plantel (Cols P, Q, O — incluyen FR):
+  double get accPosPromPlantel => _round2(
+      plProm + hcProm + raProm + gProm + ceProm + gcProm + rbProm + frProm);
+  double get accNegPromPlantel => _round2(pbProm + piProm + fcProm);
+  double get indicePromPlantel => _round2(accPosPromPlantel - accNegPromPlantel);
 
   double get eficiencia => (totalPositivas + totalNegativas) > 0
       ? (totalPositivas / (totalPositivas + totalNegativas)) * 100
       : 0.0;
 
-  /// En Google Sheets (V4 en Comparativa Plantel):
-  /// = (Índice Total / Minutos Totales) * 90
-  double get indiceP90 => minutosJugados > 0 ? (indice / minutosJugados) * 90.0 : 0.0;
+  /// Exacto de Google Sheets 🏆 Comparativa Plantel Col V (y Perfil Individual):
+  /// =ROUND((O * C) / S * 90, 2)
+  double get indiceP90 => minutosJugados > 0
+      ? _round2(((indicePromPlantel * partidosJugados) / minutosJugados) * 90.0)
+      : 0.0;
 
   // Cálculo de constancia: % de partidos con índice neto > 0
   double get tasaConstancia {
@@ -241,7 +262,7 @@ class RegistroPartido {
   /// Nivel del Jugador según Google Sheets (Hoja Constancia Individual):
   /// =IF(PromedioIndice >= 8; "⭐⭐⭐ ÉLITE"; IF(PromedioIndice >= 4; "⭐⭐ BUENO"; "⭐ REGULAR"))
   String get nivelEficiencia {
-    final prom = indiceProm;
+    final prom = indicePromRaw;
     if (prom >= 8.0) return '⭐⭐⭐ ÉLITE';
     if (prom >= 4.0) return '⭐⭐ BUENO';
     return '⭐ REGULAR';
@@ -284,11 +305,11 @@ class RegistroPartido {
     }
     final valores = actuaciones.map(selector).toList();
     final acumulado = valores.fold(0, (acum, v) => acum + v);
-    final promedio = acumulado / actuaciones.length;
+    final promedio = _round2(acumulado / actuaciones.length);
     final maximo = valores.reduce((a, b) => a > b ? a : b);
     final minimo = valores.reduce((a, b) => a < b ? a : b);
     final partidosConAccion = valores.where((v) => v > 0).length;
-    final porcentajeActivo = (partidosConAccion / actuaciones.length) * 100;
+    final porcentajeActivo = _round1((partidosConAccion / actuaciones.length) * 100);
 
     // Semáforos de tendencia exactos según Hoja 3 (Perfil Individual)
     String tendencia;
@@ -465,12 +486,18 @@ class MotorEstadisticas extends ChangeNotifier {
   }
 
   void _procesarDatosDesdeFirestore(List<QueryDocumentSnapshot> docs) {
+    final isoDocIdRe = RegExp(r'^\d{4}-\d{2}-\d{2}_');
+    final hayDocsIso = docs.any((d) => isoDocIdRe.hasMatch(d.id));
+    final docsFiltrados = hayDocsIso
+        ? docs.where((d) => isoDocIdRe.hasMatch(d.id)).toList()
+        : docs;
+
     // ── FASE 1: Agrupar filas por (fechaISO, torneo) ──────────────────────────
     // Cada combinación fecha+torneo → un partido real.
     // Usamos una clave estable: "YYYY-MM-DD|TORNEO"
     final Map<String, _GrupoPartido> grupos = {};
 
-    for (final doc in docs) {
+    for (final doc in docsFiltrados) {
       final map = doc.data() as Map<String, dynamic>;
       final nombre = (map['jugador'] ?? map['nombre'] ?? '').toString().trim();
       if (nombre.isEmpty) continue;
@@ -526,11 +553,12 @@ class MotorEstadisticas extends ChangeNotifier {
       if (mj <= 0) {
         final minSalida = int.tryParse(map['min_salida']?.toString() ?? '');
         final minEntrada = int.tryParse(map['min_entrada']?.toString() ?? '0') ?? 0;
-        final duracion = int.tryParse(map['duracion']?.toString() ?? '90') ?? 90;
+        final duracionRaw = int.tryParse(map['duracion']?.toString() ?? '0') ?? 0;
+        final duracion = duracionRaw > 0 ? duracionRaw : 90;
         if (minSalida != null && minSalida > 0) {
-          mj = minSalida - minEntrada;
-        } else if ((pl + hc + ra + g + ce + gc + rb + pb + pi + fc) > 0) {
-          mj = duracion - minEntrada;
+          mj = (minSalida - minEntrada).clamp(0, 150);
+        } else {
+          mj = (duracion - minEntrada).clamp(0, 150);
         }
       }
 
@@ -567,12 +595,10 @@ class MotorEstadisticas extends ChangeNotifier {
       final partidoId = 'fecha_${g.fechaISO}_${g.torneo.replaceAll(' ', '_')}';
       final fechaCorta = _formatearFechaCorta(g.fechaDt);
 
-      // Marcador real: suma de goles individuales / máximo de gc registrado
+      // Marcador real: suma de goles individuales (Registro Global no almacena goles en contra por fila)
       int golesFavor = 0;
-      int golesContraMax = 0;
       for (final f in g.jugadores) {
         golesFavor += f.g;
-        if (f.gc > golesContraMax) golesContraMax = f.gc;
       }
 
       final rival = (g.rival.isNotEmpty && g.rival.toLowerCase() != 'rival')
@@ -585,7 +611,7 @@ class MotorEstadisticas extends ChangeNotifier {
         torneo: g.torneo,
         fecha: g.fechaDt,
         golesFavor: golesFavor,
-        golesContra: golesContraMax,
+        golesContra: 0,
       );
       // Guardamos el partidoId en el grupo para la fase 3
       g.partidoId = partidoId;
@@ -618,6 +644,7 @@ class MotorEstadisticas extends ChangeNotifier {
           agrupado[fila.nombre]!.actuaciones.add(ActuacionPartido(
             partidoId: partidoId,
             jugadorId: fila.nombre,
+            posicion: fila.pos.trim().toUpperCase(),
             minutosJugados: fila.mj,
             pl: fila.pl, hc: fila.hc, ra: fila.ra, g: fila.g,
             ce: fila.ce, gc: fila.gc, rb: fila.rb, fr: fila.fr,
@@ -723,7 +750,7 @@ class MotorEstadisticas extends ChangeNotifier {
       : 0.0;
   double get ratioRecupPerdidaEquipo => totalPerdidasEquipo > 0
       ? totalRecuperacionesEquipo / totalPerdidasEquipo
-      : totalRecuperacionesEquipo.toDouble();
+      : 0.0;
 
   // Calc_Insights 3: Perfil de Juego Agrupado
   int get totalAccionesAtaque => registros.fold(0, (s, r) => s + r.pl + r.hc + r.ra + r.g + r.ce + r.gc);
@@ -740,13 +767,35 @@ class MotorEstadisticas extends ChangeNotifier {
     final jugadoresEnAlza = registros.where((r) => r.tendencia == Tendencia.enAlza).length;
     final jugadoresEnBaja = registros.where((r) => r.tendencia == Tendencia.enBaja).length;
     if (jugadoresEnAlza > jugadoresEnBaja) return Tendencia.enAlza;
-    if (jugadoresEnBaja > jugadoresEnBaja) return Tendencia.enBaja;
+    if (jugadoresEnBaja > jugadoresEnAlza) return Tendencia.enBaja;
     return Tendencia.estable;
   }
 
+  Iterable<ActuacionPartido> _filtrarActuaciones(
+    List<ActuacionPartido> actuaciones, {
+    String? partidoId,
+    String? torneo,
+  }) {
+    if (partidoId != null && partidoId != 'todos') {
+      return actuaciones.where((a) => a.partidoId == partidoId);
+    }
+    if (torneo != null && torneo.isNotEmpty && torneo != 'Todos') {
+      final idsTorneo = partidos
+          .where((p) => p.torneo.toLowerCase() == torneo.toLowerCase())
+          .map((p) => p.id)
+          .toSet();
+      return actuaciones.where((a) => idsTorneo.contains(a.partidoId));
+    }
+    return actuaciones;
+  }
+
   // --- RANKING TOP 10 ---
-  List<Map<String, dynamic>> obtenerTop10({String? partidoId}) {
+  List<Map<String, dynamic>> obtenerTop10({String? partidoId, String? torneo}) {
     List<Map<String, dynamic>> ranking = [];
+    final filtrarPorTorneo = (partidoId == null || partidoId == 'todos') &&
+        torneo != null &&
+        torneo.isNotEmpty &&
+        torneo != 'Todos';
 
     for (var reg in registros) {
       if (partidoId != null && partidoId != 'todos') {
@@ -763,6 +812,24 @@ class MotorEstadisticas extends ChangeNotifier {
             'goles': actuacion.g,
             'recuperaciones': actuacion.rb,
           });
+        }
+      } else if (filtrarPorTorneo) {
+        final acts = _filtrarActuaciones(reg.actuaciones, torneo: torneo).toList();
+        if (acts.isNotEmpty) {
+          final regTorneo = RegistroPartido(jugador: reg.jugador, actuaciones: acts);
+          if (regTorneo.minutosJugados > 0) {
+            ranking.add({
+              'jugador': reg.jugador,
+              'minutos': regTorneo.minutosJugados,
+              'indiceNeto': regTorneo.indice,
+              'eficiencia': regTorneo.eficiencia,
+              'indiceP90': regTorneo.indiceP90,
+              'positivas': regTorneo.totalPositivas,
+              'negativas': regTorneo.totalNegativas,
+              'goles': regTorneo.g,
+              'recuperaciones': regTorneo.rb,
+            });
+          }
         }
       } else {
         if (reg.minutosJugados > 0) {
@@ -794,8 +861,8 @@ class MotorEstadisticas extends ChangeNotifier {
 
   int get totalRegistros => registros.fold(0, (acc, r) => acc + r.partidosJugados);
   int get cantidadJugadoresDistintos => registros.length;
-  double get indicePromedioPlantel => registros.isNotEmpty
-      ? registros.fold(0, (acc, r) => acc + r.indice) / registros.length
+  double get indicePromedioPlantel => totalRegistros > 0
+      ? _round2(indiceNetoEquipo / totalRegistros)
       : 0.0;
 
   List<String> get torneosDisponibles {
@@ -853,10 +920,10 @@ class MotorEstadisticas extends ChangeNotifier {
       }
       final valores = todasActuaciones.map(selector).toList();
       final total = valores.fold(0, (acum, v) => acum + v);
-      final prom = total / totalRegs;
+      final prom = _round2(total / totalRegs);
       final maxVal = valores.reduce((a, b) => a > b ? a : b);
       final regsConAccion = valores.where((v) => v > 0).length;
-      final pctActivo = (regsConAccion / totalRegs) * 100;
+      final pctActivo = _round1((regsConAccion / totalRegs) * 100);
 
       String evaluacion;
       if (prom == 0) {
@@ -871,11 +938,11 @@ class MotorEstadisticas extends ChangeNotifier {
         }
       } else {
         if (prom <= 1.0) {
-          evaluacion = '🟢 Controlado';
+          evaluacion = '🟢 Bien controlado';
         } else if (prom <= 2.0) {
           evaluacion = '🟡 Aceptable';
         } else {
-          evaluacion = '🔴 Alto riesgo';
+          evaluacion = '🔴 Frecuencia alta';
         }
       }
 
@@ -897,7 +964,7 @@ class MotorEstadisticas extends ChangeNotifier {
       calcular('Remate al Arco', true, (a) => a.ra),
       calcular('Goles', true, (a) => a.g),
       calcular('Centros', true, (a) => a.ce),
-      calcular('Golpe de Cabeza', true, (a) => a.gc),
+      calcular('Golpeo de Cabeza', true, (a) => a.gc),
       calcular('Recuperación de Balón', true, (a) => a.rb),
       calcular('Pérdida de Balón', false, (a) => a.pb),
       calcular('Pase Incorrecto', false, (a) => a.pi),
@@ -918,35 +985,40 @@ class MotorEstadisticas extends ChangeNotifier {
 
     for (var cfg in lineasConfig) {
       final pos = cfg['pos']!;
+      final posNorm = _normalizarPosicionLinea(pos);
       final linea = cfg['linea']!;
-      final jugLine = registros.where((r) {
-        final p = r.jugador.posicion.toUpperCase();
-        if (pos == 'POR' || pos == 'ARQ') return p == 'POR' || p == 'ARQ';
-        return p == pos;
-      }).toList();
+      final jugLine = <RegistroPartido>[];
 
       int recup = 0;
       int perd = 0;
       int passInc = 0;
       int faltas = 0;
 
-      for (var r in jugLine) {
-        final acts = (partidoId != null && partidoId != 'todos')
-            ? r.actuaciones.where((a) => a.partidoId == partidoId)
-            : r.actuaciones;
+      for (var r in registros) {
+        final acts = _filtrarActuaciones(
+          r.actuaciones,
+          partidoId: partidoId,
+          torneo: torneo,
+        ).where((a) {
+          final aPos = _normalizarPosicionLinea(
+            a.posicion.isNotEmpty ? a.posicion : r.jugador.posicion,
+          );
+          return aPos == posNorm;
+        }).toList();
 
-        for (var a in acts) {
-          recup += a.rb;
-          perd += a.pb;
-          passInc += a.pi;
-          faltas += a.fc;
+        if (acts.isNotEmpty) {
+          jugLine.add(RegistroPartido(jugador: r.jugador, actuaciones: acts));
+          for (var a in acts) {
+            recup += a.rb;
+            perd += a.pb;
+            passInc += a.pi;
+            faltas += a.fc;
+          }
         }
       }
 
-      // En Google Sheets (Hoja Análisis Táctico):
-      // Balance Defensivo = Recuperaciones - Pérdidas (DEF: 231 - 87 = +144, MED: 187 - 141 = +46, DEL: 57 - 60 = -3)
       final balance = recup - perd;
-      final ratio = perd > 0 ? (recup / perd) : recup.toDouble();
+      final ratio = perd > 0 ? (recup / perd) : 0.0;
 
       resultado.add(MetricasDefensivasLinea(
         linea: linea,
@@ -977,12 +1049,9 @@ class MotorEstadisticas extends ChangeNotifier {
 
     for (var cfg in lineasConfig) {
       final pos = cfg['pos']!;
+      final posNorm = _normalizarPosicionLinea(pos);
       final linea = cfg['linea']!;
-      final jugLine = registros.where((r) {
-        final p = r.jugador.posicion.toUpperCase();
-        if (pos == 'POR' || pos == 'ARQ') return p == 'POR' || p == 'ARQ';
-        return p == pos;
-      }).toList();
+      final jugLine = <RegistroPartido>[];
 
       int pl = 0;
       int hc = 0;
@@ -990,21 +1059,31 @@ class MotorEstadisticas extends ChangeNotifier {
       int ra = 0;
       int g = 0;
 
-      for (var r in jugLine) {
-        final acts = (partidoId != null && partidoId != 'todos')
-            ? r.actuaciones.where((a) => a.partidoId == partidoId)
-            : r.actuaciones;
+      for (var r in registros) {
+        final acts = _filtrarActuaciones(
+          r.actuaciones,
+          partidoId: partidoId,
+          torneo: torneo,
+        ).where((a) {
+          final aPos = _normalizarPosicionLinea(
+            a.posicion.isNotEmpty ? a.posicion : r.jugador.posicion,
+          );
+          return aPos == posNorm;
+        }).toList();
 
-        for (var a in acts) {
-          pl += a.pl;
-          hc += a.hc;
-          ce += a.ce;
-          ra += a.ra;
-          g += a.g;
+        if (acts.isNotEmpty) {
+          jugLine.add(RegistroPartido(jugador: r.jugador, actuaciones: acts));
+          for (var a in acts) {
+            pl += a.pl;
+            hc += a.hc;
+            ce += a.ce;
+            ra += a.ra;
+            g += a.g;
+          }
         }
       }
 
-      final conversion = ra > 0 ? (g / ra) * 100 : (g > 0 ? 100.0 : 0.0);
+      final conversion = ra > 0 ? (g / ra) * 100 : 0.0;
 
       resultado.add(MetricasOfensivasLinea(
         linea: linea,
@@ -1028,9 +1107,11 @@ class MotorEstadisticas extends ChangeNotifier {
     int perdZI = 0, perdZC = 0, perdZF = 0;
 
     for (var r in registros) {
-      final acts = (partidoId != null && partidoId != 'todos')
-          ? r.actuaciones.where((a) => a.partidoId == partidoId)
-          : r.actuaciones;
+      final acts = _filtrarActuaciones(
+        r.actuaciones,
+        partidoId: partidoId,
+        torneo: torneo,
+      );
 
       for (var a in acts) {
         recupZI += a.recupZi;
@@ -1055,10 +1136,13 @@ class MotorEstadisticas extends ChangeNotifier {
     final int recupTotal = recupZI + recupZC + recupZF;
 
     // Diagnósticos exactos de Google Sheets:
-    // ZI: ratio >= 2.0 "🟢 Salida Muy Segura", >= 1.0 "🟡 Salida Sólida", < 1.0 "🔴 Riesgo en Salida"
-    final ratioZI = perdZI > 0 ? (recupZI / perdZI) : recupZI.toDouble();
+    final ratioZI = perdZI > 0 ? (recupZI / perdZI) : (recupZI > 0 ? recupZI.toDouble() : 0.0);
     String diagZI;
-    if (ratioZI >= 2.0) {
+    if (recupZI == 0 && perdZI == 0) {
+      diagZI = 'Sin datos';
+    } else if (perdZI == 0) {
+      diagZI = '🟢 Salida Impecable';
+    } else if (ratioZI >= 2.0) {
       diagZI = '🟢 Salida Muy Segura';
     } else if (ratioZI >= 1.0) {
       diagZI = '🟡 Salida Sólida';
@@ -1066,10 +1150,13 @@ class MotorEstadisticas extends ChangeNotifier {
       diagZI = '🔴 Riesgo en Salida';
     }
 
-    // ZC: ratio >= 1.5 "🟢 Dominio Central", >= 1.0 "🟡 Medio Equilibrado", < 1.0 "🔴 Pérdidas en Progresión"
-    final ratioZC = perdZC > 0 ? (recupZC / perdZC) : recupZC.toDouble();
+    final ratioZC = perdZC > 0 ? (recupZC / perdZC) : (recupZC > 0 ? recupZC.toDouble() : 0.0);
     String diagZC;
-    if (ratioZC >= 1.5) {
+    if (recupZC == 0 && perdZC == 0) {
+      diagZC = 'Sin datos';
+    } else if (perdZC == 0) {
+      diagZC = '🟢 Control Absoluto';
+    } else if (ratioZC >= 1.5) {
       diagZC = '🟢 Dominio Central';
     } else if (ratioZC >= 1.0) {
       diagZC = '🟡 Medio Equilibrado';
@@ -1077,10 +1164,11 @@ class MotorEstadisticas extends ChangeNotifier {
       diagZC = '🔴 Pérdidas en Progresión';
     }
 
-    // ZF: recup >= 5 "🟢 Presión Alta Asfixiante", >= 2 "🟡 Presión Alta Positiva", < 2 "🔴 Sin Recuperación Alta"
-    final ratioZF = perdZF > 0 ? (recupZF / perdZF) : recupZF.toDouble();
+    final ratioZF = perdZF > 0 ? (recupZF / perdZF) : (recupZF > 0 ? recupZF.toDouble() : 0.0);
     String diagZF;
-    if (recupZF >= 5) {
+    if (recupZF == 0 && perdZF == 0) {
+      diagZF = 'Sin datos';
+    } else if (recupZF >= 5) {
       diagZF = '🟢 Presión Alta Asfixiante';
     } else if (recupZF >= 2) {
       diagZF = '🟡 Presión Alta Positiva';
@@ -1118,6 +1206,66 @@ class MotorEstadisticas extends ChangeNotifier {
         ratioRecPerd: ratioZF,
         porcentajeRecuperaciones: recupTotal > 0 ? (recupZF / recupTotal) * 100 : 0.0,
         diagnosticoTactico: diagZF,
+      ),
+    ];
+  }
+
+  /// Filas resumen exactas de Google Sheets 🧠 Análisis Táctico (R27 y R28):
+  /// TOTAL EQUIPO y PRESIÓN ALTA / SALIDA.
+  List<MetricasZonaTactica> resumenZonasTacticas(List<MetricasZonaTactica> zonas) {
+    final zi = zonas.where((z) => z.codigo == 'ZI').firstOrNull;
+    final zf = zonas.where((z) => z.codigo == 'ZF').firstOrNull;
+
+    final int recupTotal = zonas.fold(0, (s, z) => s + z.recuperaciones);
+    final int perdTotal = zonas.fold(0, (s, z) => s + z.perdidas);
+    final double ratioTotal = perdTotal > 0 ? recupTotal / perdTotal : 0.0;
+    final String diagTotal;
+    if (recupTotal == 0 && perdTotal == 0) {
+      diagTotal = 'Sin datos';
+    } else if (ratioTotal >= 1.5) {
+      diagTotal = '🟢 Dominio Táctico Alto';
+    } else if (ratioTotal >= 1.0) {
+      diagTotal = '🟡 Balance Positivo';
+    } else {
+      diagTotal = '🔴 Balance Favorable al Rival';
+    }
+
+    final int recupPres = zf?.recuperaciones ?? 0;
+    final int perdSalida = zi?.perdidas ?? 0;
+    final double ratioPres = perdSalida > 0
+        ? recupPres / perdSalida
+        : (recupPres > 0 ? recupPres.toDouble() : 0.0);
+    final String diagPres;
+    if (recupPres == 0 && perdSalida == 0) {
+      diagPres = 'Sin datos';
+    } else if (ratioPres >= 1.5) {
+      diagPres = '🟢 Presión Dominante';
+    } else if (ratioPres >= 1.0) {
+      diagPres = '🟡 Estructura Sólida';
+    } else {
+      diagPres = '🔴 Vulnerable en Salida';
+    }
+
+    return [
+      MetricasZonaTactica(
+        zona: 'TOTAL EQUIPO',
+        codigo: 'TOTAL',
+        recuperaciones: recupTotal,
+        perdidas: perdTotal,
+        balanceZonal: recupTotal - perdTotal,
+        ratioRecPerd: ratioTotal,
+        porcentajeRecuperaciones: recupTotal > 0 ? 100.0 : 0.0,
+        diagnosticoTactico: diagTotal,
+      ),
+      MetricasZonaTactica(
+        zona: 'PRESIÓN ALTA / SALIDA',
+        codigo: 'PRESION',
+        recuperaciones: recupPres,
+        perdidas: perdSalida,
+        balanceZonal: recupPres - perdSalida,
+        ratioRecPerd: ratioPres,
+        porcentajeRecuperaciones: recupTotal > 0 ? (recupPres / recupTotal) * 100 : 0.0,
+        diagnosticoTactico: diagPres,
       ),
     ];
   }

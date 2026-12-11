@@ -227,7 +227,7 @@ class _PerfilIndividualState extends State<PerfilIndividual> {
       {'titulo': 'MINUTOS TOTALES', 'valor': '${_reg.minutosJugados}', 'color': Colors.lightBlueAccent},
       {'titulo': 'PROM. MIN/PART', 'valor': _reg.promMinPart.toStringAsFixed(2), 'color': Colors.cyanAccent},
       {'titulo': 'PROM. ÍNDICE/PART', 'valor': _reg.indiceProm.toStringAsFixed(2), 'color': const Color(0xFFFFB800)},
-      {'titulo': 'ÍNDICE P90', 'valor': _reg.indiceP90.toStringAsFixed(1), 'color': Colors.greenAccent},
+      {'titulo': 'ÍNDICE P90', 'valor': _reg.indiceP90.toStringAsFixed(2), 'color': Colors.greenAccent},
     ];
 
     return LayoutBuilder(

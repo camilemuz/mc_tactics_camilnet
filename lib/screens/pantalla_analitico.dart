@@ -656,6 +656,10 @@ class _PantallaAnaliticoState extends State<PantallaAnalitico> with SingleTicker
       partidoId: _filtroPartidoId,
       torneo: _filtroTorneo,
     );
+    final filasTablaZonas = [
+      ...zonas,
+      ...widget.motor.resumenZonasTacticas(zonas),
+    ];
 
     return SingleChildScrollView(
       padding: EdgeInsets.all(esMovil ? 14 : 20),
@@ -718,10 +722,19 @@ class _PantallaAnaliticoState extends State<PantallaAnalitico> with SingleTicker
                   DataColumn(label: Text('% RECUP. TOTAL'), numeric: true),
                   DataColumn(label: Text('DIAGNÓSTICO TÁCTICO')),
                 ],
-                rows: zonas.map((z) {
+                rows: filasTablaZonas.map((z) {
                   final esPos = z.balanceZonal >= 0;
-                  return DataRow(cells: [
-                    DataCell(Text(z.zona, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+                  final esResumen = z.codigo == 'TOTAL' || z.codigo == 'PRESION';
+                  return DataRow(
+                    color: esResumen ? WidgetStateProperty.all(const Color(0xFF1A2030)) : null,
+                    cells: [
+                    DataCell(Text(
+                      z.zona,
+                      style: TextStyle(
+                        color: esResumen ? const Color(0xFFFFB800) : Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    )),
                     DataCell(Text('${z.recuperaciones}', style: const TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold))),
                     DataCell(Text('${z.perdidas}', style: const TextStyle(color: Colors.orangeAccent))),
                     DataCell(Text(

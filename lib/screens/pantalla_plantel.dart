@@ -176,11 +176,11 @@ class _PantallaPlantelState extends State<PantallaPlantel> {
                           // 13. F. Recibidas Prom
                           _celdaHeatMap(r.frProm, maximos['frProm']!, esPositivo: true),
                           // 14. ÍNDICE /PART
-                          _celdaHeatMap(r.indiceProm, maximos['indiceProm']!, esPositivo: r.indiceProm >= 0),
+                          _celdaHeatMap(r.indicePromPlantel, maximos['indiceProm']!, esPositivo: r.indicePromPlantel >= 0),
                           // 15. ACC+ /PART
-                          _celdaHeatMap(r.accPosProm, maximos['accPosProm']!, esPositivo: true),
+                          _celdaHeatMap(r.accPosPromPlantel, maximos['accPosProm']!, esPositivo: true),
                           // 16. ACC- /PART
-                          _celdaHeatMap(r.accNegProm, maximos['accNegProm']!, esPositivo: false),
+                          _celdaHeatMap(r.accNegPromPlantel, maximos['accNegProm']!, esPositivo: false),
                           // 17. TOT NETO
                           DataCell(
                             Container(
@@ -337,9 +337,9 @@ class _PantallaPlantelState extends State<PantallaPlantel> {
       'piProm': maxDe((r) => r.piProm),
       'fcProm': maxDe((r) => r.fcProm),
       'frProm': maxDe((r) => r.frProm),
-      'indiceProm': maxDe((r) => r.indiceProm.abs()),
-      'accPosProm': maxDe((r) => r.accPosProm),
-      'accNegProm': maxDe((r) => r.accNegProm),
+      'indiceProm': maxDe((r) => r.indicePromPlantel.abs()),
+      'accPosProm': maxDe((r) => r.accPosPromPlantel),
+      'accNegProm': maxDe((r) => r.accNegPromPlantel),
     };
   }
 
@@ -384,11 +384,11 @@ class _PantallaPlantelState extends State<PantallaPlantel> {
         case 13:
           valA = a.frProm; valB = b.frProm; break;
         case 14:
-          valA = a.indiceProm; valB = b.indiceProm; break;
+          valA = a.indicePromPlantel; valB = b.indicePromPlantel; break;
         case 15:
-          valA = a.accPosProm; valB = b.accPosProm; break;
+          valA = a.accPosPromPlantel; valB = b.accPosPromPlantel; break;
         case 16:
-          valA = a.accNegProm; valB = b.accNegProm; break;
+          valA = a.accNegPromPlantel; valB = b.accNegPromPlantel; break;
         case 17:
           valA = a.indice; valB = b.indice; break;
         case 18:

@@ -154,7 +154,7 @@ class _PantallaConstanciaState extends State<PantallaConstancia> with SingleTick
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final anchoCaja = constraints.maxWidth / (esMovil ? 2 : 5);
+          final anchoCaja = constraints.maxWidth / (esMovil ? 2 : 6);
           return Wrap(
             children: [
               _construirCajaKpi('PARTIDOS JUGADOS', '${reg.partidosJugados}', Colors.white, anchoCaja),
@@ -162,6 +162,7 @@ class _PantallaConstanciaState extends State<PantallaConstancia> with SingleTick
               _construirCajaKpi('ACC+ TOTAL', '${reg.totalPositivas}', Colors.greenAccent, anchoCaja),
               _construirCajaKpi('ACC- TOTAL', '${reg.totalNegativas}', Colors.redAccent, anchoCaja),
               _construirCajaKpi('EFICIENCIA %', '${reg.eficiencia.toStringAsFixed(0)}%', Colors.cyanAccent, anchoCaja),
+              _construirCajaKpi('NIVEL', reg.nivelEficiencia, const Color(0xFFFFB800), anchoCaja),
             ],
           );
         },
