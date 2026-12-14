@@ -57,8 +57,7 @@ class _PantallaInicioState extends State<PantallaInicio> {
     List<Map<String, dynamic>> ultTop3 = [];
     if (ultimoPartido != null) {
       for (final r in motor.registros) {
-        final act = r.actuaciones.where((a) => a.partidoId == ultimoPartido.id).firstOrNull;
-        if (act != null) {
+        for (final act in r.actuaciones.where((a) => a.partidoId == ultimoPartido.id)) {
           ultPos += act.totalPositivas;
           ultNeg += act.totalNegativas;
           if (act.totalPositivas > 0 || act.totalNegativas > 0) ultActivos++;

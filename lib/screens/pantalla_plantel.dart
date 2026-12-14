@@ -201,7 +201,7 @@ class _PantallaPlantelState extends State<PantallaPlantel> {
                           // 18. MIN. TOTALES
                           DataCell(Text('${r.minutosJugados}', style: const TextStyle(color: Colors.lightBlueAccent, fontWeight: FontWeight.bold))),
                           // 19. PROM. MIN/PART
-                          DataCell(Text(r.promMinPart.toStringAsFixed(1))),
+                          DataCell(Text(r.promMinPart.toStringAsFixed(2))),
                           // 20. % MINUTOS
                           DataCell(Text('${pctMinutos.toStringAsFixed(2)}%')),
                           // 21. ÍNDICE P90

@@ -276,40 +276,63 @@ class _PantallaAnaliticoState extends State<PantallaAnalitico> with SingleTicker
                   DataColumn(label: Text('BALANCE DEF.'), numeric: true),
                   DataColumn(label: Text('RATIO REC/PERD'), numeric: true),
                 ],
-                rows: metricas.map((m) {
-                  final esPos = m.balanceDefensivo >= 0;
-                  return DataRow(cells: [
-                    DataCell(Row(
-                      children: [
-                        Container(
-                          width: 8, height: 8,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: esPos ? Colors.greenAccent : Colors.redAccent,
+                rows: [
+                  ...metricas.map((m) {
+                    final esPos = m.balanceDefensivo >= 0;
+                    return DataRow(cells: [
+                      DataCell(Row(
+                        children: [
+                          Container(
+                            width: 8, height: 8,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: esPos ? Colors.greenAccent : Colors.redAccent,
+                            ),
                           ),
+                          const SizedBox(width: 8),
+                          Text('${m.linea} (${m.posicionCodigo})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                        ],
+                      )),
+                      DataCell(Text('${m.recuperaciones}', style: const TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold))),
+                      DataCell(Text('${m.perdidasBalon}', style: const TextStyle(color: Colors.orangeAccent))),
+                      DataCell(Text('${m.pasesIncorrectos}')),
+                      DataCell(Text('${m.faltasCometidas}', style: const TextStyle(color: Colors.redAccent))),
+                      DataCell(Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: (esPos ? Colors.green : Colors.red).withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(6),
                         ),
-                        const SizedBox(width: 8),
-                        Text('${m.linea} (${m.posicionCodigo})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                        child: Text(
+                          '${esPos ? '+' : ''}${m.balanceDefensivo}',
+                          style: TextStyle(color: esPos ? Colors.greenAccent : Colors.redAccent, fontWeight: FontWeight.bold),
+                        ),
+                      )),
+                      DataCell(Text('${m.ratioRecupPerd.toStringAsFixed(2)}x', style: const TextStyle(color: Color(0xFFFFB800), fontWeight: FontWeight.bold))),
+                    ]);
+                  }),
+                  (() {
+                    final totRec = metricas.fold<int>(0, (s, m) => s + m.recuperaciones);
+                    final totPerd = metricas.fold<int>(0, (s, m) => s + m.perdidasBalon);
+                    final totPi = metricas.fold<int>(0, (s, m) => s + m.pasesIncorrectos);
+                    final totFc = metricas.fold<int>(0, (s, m) => s + m.faltasCometidas);
+                    final totBal = totRec - totPerd;
+                    final totRatio = totPerd > 0 ? totRec / totPerd : 0.0;
+                    final esPos = totBal >= 0;
+                    return DataRow(
+                      color: WidgetStateProperty.all(const Color(0xFF1A2030)),
+                      cells: [
+                        const DataCell(Text('TOTAL EQUIPO', style: TextStyle(color: Color(0xFFFFB800), fontWeight: FontWeight.bold))),
+                        DataCell(Text('$totRec', style: const TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold))),
+                        DataCell(Text('$totPerd', style: const TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold))),
+                        DataCell(Text('$totPi', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+                        DataCell(Text('$totFc', style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold))),
+                        DataCell(Text('${esPos ? '+' : ''}$totBal', style: TextStyle(color: esPos ? Colors.greenAccent : Colors.redAccent, fontWeight: FontWeight.bold))),
+                        DataCell(Text('${totRatio.toStringAsFixed(2)}x', style: const TextStyle(color: Color(0xFFFFB800), fontWeight: FontWeight.bold))),
                       ],
-                    )),
-                    DataCell(Text('${m.recuperaciones}', style: const TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold))),
-                    DataCell(Text('${m.perdidasBalon}', style: const TextStyle(color: Colors.orangeAccent))),
-                    DataCell(Text('${m.pasesIncorrectos}')),
-                    DataCell(Text('${m.faltasCometidas}', style: const TextStyle(color: Colors.redAccent))),
-                    DataCell(Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: (esPos ? Colors.green : Colors.red).withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        '${esPos ? '+' : ''}${m.balanceDefensivo}',
-                        style: TextStyle(color: esPos ? Colors.greenAccent : Colors.redAccent, fontWeight: FontWeight.bold),
-                      ),
-                    )),
-                    DataCell(Text('${m.ratioRecupPerd.toStringAsFixed(2)}x', style: const TextStyle(color: Color(0xFFFFB800), fontWeight: FontWeight.bold))),
-                  ]);
-                }).toList(),
+                    );
+                  })(),
+                ],
               ),
             ),
           ),
@@ -536,27 +559,49 @@ class _PantallaAnaliticoState extends State<PantallaAnalitico> with SingleTicker
                   DataColumn(label: Text('GOLES (G)'), numeric: true),
                   DataColumn(label: Text('CONVERSIÓN %'), numeric: true),
                 ],
-                rows: metricas.map((m) {
-                  return DataRow(cells: [
-                    DataCell(Text('${m.linea} (${m.posicionCodigo})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
-                    DataCell(Text('${m.pasesLargos}', style: const TextStyle(color: Colors.lightBlueAccent))),
-                    DataCell(Text('${m.habilitaciones}', style: const TextStyle(color: Color(0xFFFFB800)))),
-                    DataCell(Text('${m.centros}')),
-                    DataCell(Text('${m.remates}', style: const TextStyle(fontWeight: FontWeight.bold))),
-                    DataCell(Text('${m.goles}', style: const TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold))),
-                    DataCell(Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: Colors.green.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        '${m.conversionRatio.toStringAsFixed(1)}%',
-                        style: const TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold),
-                      ),
-                    )),
-                  ]);
-                }).toList(),
+                rows: [
+                  ...metricas.map((m) {
+                    return DataRow(cells: [
+                      DataCell(Text('${m.linea} (${m.posicionCodigo})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+                      DataCell(Text('${m.pasesLargos}', style: const TextStyle(color: Colors.lightBlueAccent))),
+                      DataCell(Text('${m.habilitaciones}', style: const TextStyle(color: Color(0xFFFFB800)))),
+                      DataCell(Text('${m.centros}')),
+                      DataCell(Text('${m.remates}', style: const TextStyle(fontWeight: FontWeight.bold))),
+                      DataCell(Text('${m.goles}', style: const TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold))),
+                      DataCell(Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.green.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '${m.conversionRatio.toStringAsFixed(1)}%',
+                          style: const TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold),
+                        ),
+                      )),
+                    ]);
+                  }),
+                  (() {
+                    final totPl = metricas.fold<int>(0, (s, m) => s + m.pasesLargos);
+                    final totHc = metricas.fold<int>(0, (s, m) => s + m.habilitaciones);
+                    final totCe = metricas.fold<int>(0, (s, m) => s + m.centros);
+                    final totRa = metricas.fold<int>(0, (s, m) => s + m.remates);
+                    final totG = metricas.fold<int>(0, (s, m) => s + m.goles);
+                    final totConv = totRa > 0 ? (totG / totRa) * 100.0 : 0.0;
+                    return DataRow(
+                      color: WidgetStateProperty.all(const Color(0xFF1A2030)),
+                      cells: [
+                        const DataCell(Text('TOTAL EQUIPO', style: TextStyle(color: Color(0xFFFFB800), fontWeight: FontWeight.bold))),
+                        DataCell(Text('$totPl', style: const TextStyle(color: Colors.lightBlueAccent, fontWeight: FontWeight.bold))),
+                        DataCell(Text('$totHc', style: const TextStyle(color: Color(0xFFFFB800), fontWeight: FontWeight.bold))),
+                        DataCell(Text('$totCe', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+                        DataCell(Text('$totRa', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+                        DataCell(Text('$totG', style: const TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold))),
+                        DataCell(Text('${totConv.toStringAsFixed(1)}%', style: const TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold))),
+                      ],
+                    );
+                  })(),
+                ],
               ),
             ),
           ),

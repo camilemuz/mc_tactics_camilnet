@@ -83,7 +83,7 @@ class PantallaGlobal extends StatelessWidget {
             children: [
               _construirItemKpi('REGISTROS TOTALES', '${motor.totalRegistros}', const Color(0xFFFFB800), anchoCol),
               _construirItemKpi('JUGADORES DISTINTOS', '${motor.cantidadJugadoresDistintos}', Colors.lightBlueAccent, anchoCol),
-              _construirItemKpi('ÍNDICE PROMEDIO EQUIPO', motor.indicePromedioPlantel.toStringAsFixed(1), Colors.greenAccent, anchoCol),
+              _construirItemKpi('ÍNDICE PROMEDIO EQUIPO', motor.indicePromedioPlantel.toStringAsFixed(2), Colors.greenAccent, anchoCol),
               _construirItemKpi('PARAM. MÁS ACTIVO (EQUIPO)', motor.parametroMasActivo, Colors.amberAccent, anchoCol),
             ],
           );
@@ -437,9 +437,9 @@ class PantallaGlobal extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        const Text(
-                          '884 Ofensivas • 475 Defensivas • 556 Errores',
-                          style: TextStyle(color: Colors.white38, fontSize: 10),
+                        Text(
+                          '$ataque Ofensivas • $defensa Defensivas • $errores Errores',
+                          style: const TextStyle(color: Colors.white38, fontSize: 10),
                         ),
                       ],
                     ),

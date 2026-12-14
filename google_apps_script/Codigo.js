@@ -25,12 +25,12 @@ const CONFIG = {
   HEADER_ROW: 3,
   // Fila de categorías superiores (Fila 2: ACCIONES POSITIVAS, RECUPERACIÓN, etc.)
   CATEGORY_ROW: 2,
-  // Fila donde inician los datos de los jugadores (Fila 5)
-  START_ROW: 5,
+  // Fila donde inician los datos de los jugadores (Fila 4 en Registro Global)
+  START_ROW: 4,
   // Máximo de operaciones por lote Firestore :commit (límite oficial: 500)
   BATCH_SIZE: 400,
   // Clave en PropertiesService para evitar resincronizaciones sin cambios
-  HASH_PROP_KEY: 'MC_TACTICS_LAST_SYNC_HASH_V2',
+  HASH_PROP_KEY: 'MC_TACTICS_LAST_SYNC_HASH_V3',
 };
 
 /**
@@ -173,8 +173,10 @@ function sincronizarHojaEnLote(sheet, forzar) {
   const numFilas = ultimaFila - CONFIG.START_ROW + 1;
   const matrizDatos = sheet.getRange(CONFIG.START_ROW, 1, numFilas, ultimaCol).getValues();
 
-  // Deduplicar por docId (si la misma combinación aparece 2 veces, gana la última fila)
+  // Construir documentos preservando filas múltiples del mismo jugador en un mismo partido
+  // (ej. si un jugador actuó en 2 posiciones distintas en la misma fecha)
   const mapaDocs = {};
+  const contadorClaves = {};
   let omitidos = 0;
 
   for (let i = 0; i < matrizDatos.length; i++) {
@@ -183,7 +185,9 @@ function sincronizarHojaEnLote(sheet, forzar) {
       omitidos++;
       continue;
     }
-    const docId = generarIdDocumento(obj.fecha, obj.torneo, obj.jugador);
+    const baseId = generarIdDocumento(obj.fecha, obj.torneo, obj.jugador);
+    contadorClaves[baseId] = (contadorClaves[baseId] || 0) + 1;
+    const docId = contadorClaves[baseId] === 1 ? baseId : `${baseId}__${contadorClaves[baseId]}`;
     mapaDocs[docId] = obj;
   }
 
@@ -206,14 +210,61 @@ function sincronizarHojaEnLote(sheet, forzar) {
   }
 
   const llamadasHttp = subirDocumentosEnLote(CONFIG.COLLECTION, docs);
+
+  // Limpiar documentos ISO huérfanos en Firestore (ej. nombres corregidos o filas borradas)
+  const llamadasLimpieza = eliminarDocsIsoHuerfanos(CONFIG.COLLECTION, mapaDocs);
   props.setProperty(CONFIG.HASH_PROP_KEY, hashActual);
 
   return {
     subidos: docs.length,
     omitidos: omitidos,
-    llamadasHttp: llamadasHttp,
+    llamadasHttp: llamadasHttp + llamadasLimpieza,
     sinCambios: false,
   };
+}
+
+/**
+ * Elimina de Firestore los documentos con prefijo YYYY-MM-DD_ que ya no existen en la hoja
+ * (por ejemplo, si se corrigió un error de tipeo en el nombre de un jugador o se borró una fila).
+ */
+function eliminarDocsIsoHuerfanos(coleccion, mapaDocsValidos) {
+  const headers = obtenerHeadersAuth();
+  const isoRe = /^\d{4}-\d{2}-\d{2}_/;
+  const deleteWrites = [];
+  let pageToken = '';
+  let llamadas = 0;
+
+  do {
+    let urlList = `https://firestore.googleapis.com/v1/projects/${CONFIG.PROJECT_ID}/databases/(default)/documents/${coleccion}?pageSize=300&mask.fieldPaths=__name__`;
+    if (pageToken) {
+      urlList += '&pageToken=' + encodeURIComponent(pageToken);
+    }
+
+    const resp = UrlFetchApp.fetch(urlList, {
+      method: 'get',
+      headers: headers,
+      muteHttpExceptions: true,
+    });
+    llamadas++;
+    if (resp.getResponseCode() !== 200) break;
+
+    const data = JSON.parse(resp.getContentText());
+    if (data.documents && data.documents.length > 0) {
+      for (let i = 0; i < data.documents.length; i++) {
+        const fullName = data.documents[i].name;
+        const docId = fullName.substring(fullName.lastIndexOf('/') + 1);
+        if (isoRe.test(docId) && !mapaDocsValidos[docId]) {
+          deleteWrites.push({ delete: fullName });
+        }
+      }
+    }
+    pageToken = data.nextPageToken || '';
+  } while (pageToken);
+
+  if (deleteWrites.length > 0) {
+    llamadas += ejecutarCommitFirestore(deleteWrites);
+  }
+  return llamadas;
 }
 
 function calcularHashMd5(texto) {

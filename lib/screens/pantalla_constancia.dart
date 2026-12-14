@@ -208,8 +208,7 @@ class _PantallaConstanciaState extends State<PantallaConstancia> with SingleTick
       int sumaIndicePartido = 0;
       int jugadoresEnPartido = 0;
       for (var r in widget.motor.registros) {
-        final a = r.actuaciones.where((ac) => ac.partidoId == act.partidoId).firstOrNull;
-        if (a != null) {
+        for (final a in r.actuaciones.where((ac) => ac.partidoId == act.partidoId)) {
           sumaIndicePartido += a.indiceNeto;
           jugadoresEnPartido++;
         }

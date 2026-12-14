@@ -24,7 +24,10 @@ class _PantallaTop10State extends State<PantallaTop10> {
     final partidosDisponibles = widget.motor.partidosFiltrados(torneo: _filtroTorneo);
 
     // Obtener Top 10
-    final top10 = widget.motor.obtenerTop10(partidoId: _partidoSeleccionadoId);
+    final top10 = widget.motor.obtenerTop10(
+      partidoId: _partidoSeleccionadoId,
+      torneo: _filtroTorneo,
+    );
 
     // Partido seleccionado actualmente
     final partidoActual = widget.motor.partidos.where((p) => p.id == _partidoSeleccionadoId).firstOrNull;
@@ -210,13 +213,14 @@ class _PantallaTop10State extends State<PantallaTop10> {
     int jugadoresActivos = 0;
 
     for (var reg in widget.motor.registros) {
-      final act = reg.actuaciones.where((a) => a.partidoId == p.id).firstOrNull;
-      if (act != null && act.minutosJugados > 0) {
-        sumaIndice += act.indiceNeto;
-        sumaPositivas += act.totalPositivas;
-        sumaNegativas += act.totalNegativas;
-        minutosTotales += act.minutosJugados;
-        jugadoresActivos++;
+      for (final act in reg.actuaciones.where((a) => a.partidoId == p.id)) {
+        if (act.minutosJugados > 0) {
+          sumaIndice += act.indiceNeto;
+          sumaPositivas += act.totalPositivas;
+          sumaNegativas += act.totalNegativas;
+          minutosTotales += act.minutosJugados;
+          jugadoresActivos++;
+        }
       }
     }
 
@@ -318,6 +322,29 @@ class _PantallaTop10State extends State<PantallaTop10> {
   }
 
   Widget _construirResumenGlobalCampeonato(bool esMovil) {
+    final partidosTorneo = widget.motor.partidosFiltrados(torneo: _filtroTorneo);
+    final idsTorneo = partidosTorneo.map((p) => p.id).toSet();
+    int totalRegs = 0;
+    int plantelDistintos = 0;
+    int sumaPos = 0;
+    int sumaNeg = 0;
+    for (final reg in widget.motor.registros) {
+      final acts = _filtroTorneo == 'Todos'
+          ? reg.actuaciones
+          : reg.actuaciones.where((a) => idsTorneo.contains(a.partidoId)).toList();
+      if (acts.isNotEmpty) {
+        plantelDistintos++;
+        totalRegs += acts.length;
+        for (final a in acts) {
+          sumaPos += a.totalPositivas;
+          sumaNeg += a.totalNegativas;
+        }
+      }
+    }
+    final indiceNeto = sumaPos - sumaNeg;
+    final indiceProm = totalRegs > 0 ? (indiceNeto / totalRegs) : 0.0;
+    final eficiencia = (sumaPos + sumaNeg) > 0 ? (sumaPos / (sumaPos + sumaNeg)) * 100.0 : 0.0;
+
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -342,7 +369,7 @@ class _PantallaTop10State extends State<PantallaTop10> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  '${widget.motor.partidosFiltrados(torneo: _filtroTorneo).length} partidos',
+                  '${partidosTorneo.length} partidos',
                   style: const TextStyle(color: Color(0xFFFFB800), fontWeight: FontWeight.bold, fontSize: 11),
                 ),
               ),
@@ -352,10 +379,10 @@ class _PantallaTop10State extends State<PantallaTop10> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _construirStatPartido('Total Registros', '${widget.motor.totalRegistros}', Colors.white),
-              _construirStatPartido('Plantel', '${widget.motor.cantidadJugadoresDistintos} jug.', Colors.lightBlueAccent),
-              _construirStatPartido('Índice Prom.', widget.motor.indicePromedioPlantel.toStringAsFixed(1), const Color(0xFFFFB800)),
-              _construirStatPartido('Eficiencia', '${widget.motor.eficienciaColectiva.toStringAsFixed(1)}%', Colors.greenAccent),
+              _construirStatPartido('Total Registros', '$totalRegs', Colors.white),
+              _construirStatPartido('Plantel', '$plantelDistintos jug.', Colors.lightBlueAccent),
+              _construirStatPartido('Índice Prom.', indiceProm.toStringAsFixed(2), const Color(0xFFFFB800)),
+              _construirStatPartido('Eficiencia', '${eficiencia.toStringAsFixed(1)}%', Colors.greenAccent),
             ],
           ),
         ],

@@ -645,14 +645,7 @@ class MotorEstadisticas extends ChangeNotifier {
         perdZi: perdZi, perdZc: perdZc, perdZf: perdZf,
       );
 
-      final idxExistente = grupos[clavePartido]!.jugadores.indexWhere(
-        (j) => j.nombre.toLowerCase() == nombre.toLowerCase(),
-      );
-      if (idxExistente >= 0) {
-        grupos[clavePartido]!.jugadores[idxExistente] = filaNueva;
-      } else {
-        grupos[clavePartido]!.jugadores.add(filaNueva);
-      }
+      grupos[clavePartido]!.jugadores.add(filaNueva);
     }
 
     if (grupos.isEmpty) return;
@@ -713,20 +706,17 @@ class MotorEstadisticas extends ChangeNotifier {
           );
         }
 
-        final yaExisteAct = agrupado[fila.nombre]!.actuaciones.any((a) => a.partidoId == partidoId);
-        if (!yaExisteAct) {
-          agrupado[fila.nombre]!.actuaciones.add(ActuacionPartido(
-            partidoId: partidoId,
-            jugadorId: fila.nombre,
-            posicion: fila.pos.trim().toUpperCase(),
-            minutosJugados: fila.mj,
-            pl: fila.pl, hc: fila.hc, ra: fila.ra, g: fila.g,
-            ce: fila.ce, gc: fila.gc, rb: fila.rb, fr: fila.fr,
-            pb: fila.pb, pi: fila.pi, fc: fila.fc,
-            recupZi: fila.recupZi, recupZc: fila.recupZc, recupZf: fila.recupZf,
-            perdZi: fila.perdZi, perdZc: fila.perdZc, perdZf: fila.perdZf,
-          ));
-        }
+        agrupado[fila.nombre]!.actuaciones.add(ActuacionPartido(
+          partidoId: partidoId,
+          jugadorId: fila.nombre,
+          posicion: fila.pos.trim().toUpperCase(),
+          minutosJugados: fila.mj,
+          pl: fila.pl, hc: fila.hc, ra: fila.ra, g: fila.g,
+          ce: fila.ce, gc: fila.gc, rb: fila.rb, fr: fila.fr,
+          pb: fila.pb, pi: fila.pi, fc: fila.fc,
+          recupZi: fila.recupZi, recupZc: fila.recupZc, recupZf: fila.recupZf,
+          perdZi: fila.perdZi, perdZc: fila.perdZc, perdZf: fila.perdZf,
+        ));
       }
     }
 
@@ -875,19 +865,22 @@ class MotorEstadisticas extends ChangeNotifier {
 
     for (var reg in registros) {
       if (partidoId != null && partidoId != 'todos') {
-        final actuacion = reg.actuaciones.where((a) => a.partidoId == partidoId).firstOrNull;
-        if (actuacion != null && actuacion.minutosJugados > 0) {
-          ranking.add({
-            'jugador': reg.jugador,
-            'minutos': actuacion.minutosJugados,
-            'indiceNeto': actuacion.indiceNeto,
-            'eficiencia': actuacion.eficiencia,
-            'indiceP90': actuacion.indiceP90,
-            'positivas': actuacion.totalPositivas,
-            'negativas': actuacion.totalNegativas,
-            'goles': actuacion.g,
-            'recuperaciones': actuacion.rb,
-          });
+        final actsPartido = reg.actuaciones.where((a) => a.partidoId == partidoId).toList();
+        if (actsPartido.isNotEmpty) {
+          final regPartido = RegistroPartido(jugador: reg.jugador, actuaciones: actsPartido);
+          if (regPartido.minutosJugados > 0) {
+            ranking.add({
+              'jugador': reg.jugador,
+              'minutos': regPartido.minutosJugados,
+              'indiceNeto': regPartido.indice,
+              'eficiencia': regPartido.eficiencia,
+              'indiceP90': actsPartido.length == 1 ? actsPartido.first.indiceP90 : regPartido.indiceP90,
+              'positivas': regPartido.totalPositivas,
+              'negativas': regPartido.totalNegativas,
+              'goles': regPartido.g,
+              'recuperaciones': regPartido.rb,
+            });
+          }
         }
       } else if (filtrarPorTorneo) {
         final acts = _filtrarActuaciones(reg.actuaciones, torneo: torneo).toList();
@@ -959,9 +952,11 @@ class MotorEstadisticas extends ChangeNotifier {
   List<String> obtenerGoleadoresPartido(String partidoId) {
     final goleadores = <String>[];
     for (var reg in registros) {
-      final act = reg.actuaciones.where((a) => a.partidoId == partidoId).firstOrNull;
-      if (act != null && act.g > 0) {
-        goleadores.add('${reg.jugador.nombre} (${act.g})');
+      final goles = reg.actuaciones
+          .where((a) => a.partidoId == partidoId)
+          .fold<int>(0, (s, a) => s + a.g);
+      if (goles > 0) {
+        goleadores.add('${reg.jugador.nombre} ($goles)');
       }
     }
     return goleadores;
