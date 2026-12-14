@@ -797,12 +797,23 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
     final partido = _construirPartidoActual();
     await widget.motor.guardarPartidoLocal(partido);
     setState(() => _editandoId = partido.id);
+
+    final res = await PartidosLocalesService.enviarPartidoAGoogleSheets(partido);
     if (!mounted) return;
-    AppFeedback.mostrarExito(
-      context,
-      titulo: 'Partido guardado',
-      mensaje: 'vs ${partido.rival} integrado a tus estadísticas. Cópialo a Google Sheets desde "Guardados".',
-    );
+
+    if (res.ok) {
+      AppFeedback.mostrarExito(
+        context,
+        titulo: 'Guardado y enviado a Google Sheets',
+        mensaje: 'vs ${partido.rival} (${res.agregados} filas) guardado en tu Google Sheets y sincronizado.',
+      );
+    } else {
+      AppFeedback.mostrarInfo(
+        context,
+        titulo: 'Guardado localmente',
+        mensaje: 'vs ${partido.rival} guardado en el dispositivo. No se pudo enviar a Sheets (${res.error}); puedes copiarlo desde "Guardados".',
+      );
+    }
   }
 
   Future<void> _copiarTSV(PartidoGuardadoLocal partido, {bool soloDatosBU = false}) async {

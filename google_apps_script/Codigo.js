@@ -895,3 +895,112 @@ function repararFormulasHojas() {
     ui.alert('Error al reparar fórmulas', err.message, ui.ButtonSet.OK);
   }
 }
+
+/**
+ * Endpoint Web App para recibir partidos registrados desde la app Flutter
+ * y guardarlos directamente en "📋 Registro Global" + sincronizar Firestore.
+ */
+function doPost(e) {
+  try {
+    const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+    const payload = JSON.parse(raw);
+    const rows = Array.isArray(payload.rows) ? payload.rows : [];
+    if (rows.length === 0) {
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: false, error: 'Sin filas para guardar' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = obtenerHojaRegistro(ss);
+    if (!sheet) {
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: false, error: 'No se encontró Registro Global' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    const loc = (ss.getSpreadsheetLocale() || 'en_US').toLowerCase();
+    const sep = /^(es|pt|fr|de|it|nl|pl|ru|tr|sv|da|fi|no|cs|sk|hu|ro|bg|hr|sl|el|uk|vi|id)/.test(loc) ? ';' : ',';
+
+    // Buscar la primera fila libre donde Col E (Jugador) esté vacía
+    const maxCheck = Math.max(sheet.getLastRow() + 5, 300);
+    const colA = sheet.getRange(4, 1, maxCheck - 3, 1).getValues();
+    const colE = sheet.getRange(4, 5, maxCheck - 3, 1).getValues();
+
+    let nextRow = 4;
+    let maxNum = 0;
+    for (let i = 0; i < colE.length; i++) {
+      const valA = colA[i][0];
+      const numA = parseInt(valA, 10);
+      if (!isNaN(numA) && numA > maxNum) maxNum = numA;
+      const jug = String(colE[i][0] || '').trim();
+      const txtA = String(valA || '');
+      const esBanner = txtA.indexOf('Ingres') >= 0 || txtA.indexOf('El Índice de Rendimiento') >= 0;
+      if (jug !== '' && !esBanner) {
+        nextRow = 4 + i + 1;
+      }
+    }
+
+    // Si nextRow cae justo en el banner, moverlo debajo o insertar antes del banner
+    const textoEnNext = String(sheet.getRange(nextRow, 1).getValue() || '');
+    if (textoEnNext.indexOf('Ingres') >= 0 || textoEnNext.indexOf('El Índice de Rendimiento') >= 0) {
+      sheet.insertRowsBefore(nextRow, rows.length);
+    }
+
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const fila = nextRow + i;
+      const numRegistro = maxNum + i + 1;
+
+      sheet.getRange(fila, 1, 1, 29).setValues([[
+        numRegistro,
+        r.fecha || '',
+        String(r.rival || 'RIVAL').toUpperCase(),
+        String(r.torneo || 'TORNEO').toUpperCase(),
+        String(r.jugador || '').toUpperCase(),
+        String(r.pos || 'MED').toUpperCase(),
+        Number(r.pl || 0),
+        Number(r.hc || 0),
+        Number(r.ra || 0),
+        Number(r.g || 0),
+        Number(r.ce || 0),
+        Number(r.gc || 0),
+        Number(r.recup_zi || 0),
+        Number(r.recup_zc || 0),
+        Number(r.recup_zf || 0),
+        Number(r.perd_zi || 0),
+        Number(r.perd_zc || 0),
+        Number(r.perd_zf || 0),
+        Number(r.pi || 0),
+        Number(r.fc || 0),
+        Number(r.fr || 0),
+        '', '', '', // V, W, X se llenan con fórmulas abajo
+        Number(r.duracion || 90),
+        Number(r.min_entrada || 0),
+        Number(r.min_salida || r.duracion || 90),
+        '', // AB se llena con fórmula abajo
+        String(r.obs || ''),
+      ]]);
+
+      sheet.getRange(fila, 22, 1, 3).setFormulas([[
+        '=IFERROR(SUM(G' + fila + ':O' + fila + ')' + sep + '0)',
+        '=IFERROR(SUM(P' + fila + ':T' + fila + ')' + sep + '0)',
+        '=IF(AND(V' + fila + '=0' + sep + 'W' + fila + '=0)' + sep + '""' + sep + 'V' + fila + '-W' + fila + ')',
+      ]]);
+      sheet.getRange(fila, 28).setFormula(
+        '=IF(E' + fila + '=""' + sep + '""' + sep + 'IF(AA' + fila + '<>""' + sep + 'AA' + fila + sep + 'IF(Y' + fila + '<>""' + sep + 'Y' + fila + sep + '90))-IF(Z' + fila + '<>""' + sep + 'Z' + fila + sep + '0))'
+      );
+    }
+
+    SpreadsheetApp.flush();
+    sincronizarHojaEnLote(sheet, true);
+
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: true, agregados: rows.length }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: false, error: err.message }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}

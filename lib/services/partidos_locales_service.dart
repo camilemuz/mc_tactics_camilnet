@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum CampoStatScouting {
@@ -784,5 +785,51 @@ class PartidosLocalesService {
       ].map(esc).join(','));
     }
     return rows.join('\n');
+  }
+
+  static const String _kDefaultSheetsWebhookUrl =
+      'https://script.google.com/macros/s/AKfycbyG5V9MWfmLD961-qrvi1MiXC_1e90iuw9cT1sX70Pz-CpFILyWs-yRdnnx6k_GZhCc/exec';
+
+  static Future<String> cargarSheetsWebhookUrl() async {
+    const envUrl = String.fromEnvironment('SHEETS_WEBHOOK_URL');
+    if (envUrl.isNotEmpty) return envUrl;
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString('mc_tactics_sheets_webhook_url');
+    if (saved != null && saved.trim().isNotEmpty) return saved.trim();
+    return _kDefaultSheetsWebhookUrl;
+  }
+
+  static Future<({bool ok, int agregados, String? error})> enviarPartidoAGoogleSheets(
+    PartidoGuardadoLocal partido,
+  ) async {
+    final rows = partido.toFirestoreStyleMaps();
+    if (rows.isEmpty) {
+      return (ok: false, agregados: 0, error: 'Sin jugadores activos para enviar.');
+    }
+    final url = await cargarSheetsWebhookUrl();
+    try {
+      final resp = await http
+          .post(
+            Uri.parse(url),
+            headers: {'Content-Type': 'text/plain; charset=utf-8'},
+            body: jsonEncode({'rows': rows}),
+          )
+          .timeout(const Duration(seconds: 25));
+
+      if (resp.statusCode == 200 || resp.statusCode == 302) {
+        if (resp.body.trim().startsWith('{')) {
+          final json = jsonDecode(resp.body) as Map<String, dynamic>;
+          if (json['ok'] == true) {
+            final agr = (json['agregados'] as num?)?.toInt() ?? rows.length;
+            return (ok: true, agregados: agr, error: null);
+          }
+          return (ok: false, agregados: 0, error: json['error']?.toString() ?? 'Error desconocido');
+        }
+        return (ok: true, agregados: rows.length, error: null);
+      }
+      return (ok: false, agregados: 0, error: 'HTTP ${resp.statusCode}');
+    } catch (e) {
+      return (ok: false, agregados: 0, error: e.toString());
+    }
   }
 }
