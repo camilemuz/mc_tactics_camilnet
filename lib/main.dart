@@ -9,6 +9,8 @@ import 'screens/pantalla_constancia.dart';
 import 'screens/pantalla_analitico.dart';
 import 'screens/pantalla_global.dart';
 import 'screens/pantalla_plantel.dart';
+import 'screens/pantalla_inicio.dart';
+import 'screens/pantalla_registrar_partido.dart';
 import 'widgets/mapa_calor_tactico.dart';
 import 'widgets/app_feedback.dart';
 
@@ -67,6 +69,7 @@ class _ShellPrincipalState extends State<ShellPrincipal> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final MotorEstadisticas _motor = MotorEstadisticas();
   int _indiceSeleccionado = 0;
+  String? _perfilSeleccionadoId;
 
   @override
   void initState() {
@@ -466,10 +469,51 @@ class _ShellPrincipalState extends State<ShellPrincipal> {
     final jugadorSesion = _motor.registroJugadorSesion;
 
     final churaReg = _motor.registros.where((r) => r.jugador.nombre.toUpperCase() == 'CHURA').firstOrNull;
+    final perfilInicialReg = (_perfilSeleccionadoId != null
+            ? _motor.registros.where((r) => r.jugador.id == _perfilSeleccionadoId).firstOrNull
+            : null) ??
+        churaReg ??
+        _motor.registros.first;
+
+    void navegarPorId(String moduloId) {
+      const mapaEntrenador = {
+        'inicio': 0,
+        'registrar': 1,
+        'plantel': 2,
+        'tactico': 3,
+        'perfiles': 4,
+        'en_vivo': 5,
+        'constancia': 6,
+        'top10': 7,
+        'globales': 8,
+        'mapa': 9,
+      };
+      final idx = mapaEntrenador[moduloId];
+      if (idx != null) setState(() => _indiceSeleccionado = idx);
+    }
 
     // Todas las pantallas disponibles
     final List<_ItemModulo> todosLosModulos = esEntrenador
         ? [
+            _ItemModulo(
+              widget: PantallaInicio(
+                motor: _motor,
+                onAbrirPerfil: (reg) {
+                  setState(() {
+                    _perfilSeleccionadoId = reg.jugador.id;
+                    _indiceSeleccionado = 4;
+                  });
+                },
+                onNavegar: navegarPorId,
+              ),
+              label: 'Inicio',
+              icon: Icons.home_rounded,
+            ),
+            _ItemModulo(
+              widget: PantallaRegistrarPartido(motor: _motor),
+              label: 'Registrar',
+              icon: Icons.assignment_add,
+            ),
             _ItemModulo(
               widget: PantallaPlantel(motor: _motor),
               label: 'Plantel',
@@ -482,7 +526,8 @@ class _ShellPrincipalState extends State<ShellPrincipal> {
             ),
             _ItemModulo(
               widget: PerfilIndividual(
-                registroInicial: churaReg ?? _motor.registros.first,
+                key: ValueKey('perfil_${perfilInicialReg.jugador.id}'),
+                registroInicial: perfilInicialReg,
                 todosLosRegistros: _motor.registros,
               ),
               label: 'Perfiles',

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'datos_demostracion.dart';
+import '../services/partidos_locales_service.dart';
 
 double _round2(double n) => (n * 100).roundToDouble() / 100;
 double _round1(double n) => (n * 10).roundToDouble() / 10;
@@ -390,12 +391,84 @@ class MotorEstadisticas extends ChangeNotifier {
   List<EventoTactico> eventosGlobales = [];
 
   bool conectadoAFirebase = false;
+  List<Map<String, dynamic>> _docsFirestoreRaw = [];
+  List<PartidoGuardadoLocal> partidosLocales = [];
   StreamSubscription<QuerySnapshot>? _subscripcionSheets;
   StreamSubscription<QuerySnapshot>? _subscripcionEventos;
 
   MotorEstadisticas() {
     cargarDatosDemostracion();
+    _cargarPartidosLocales();
     iniciarSincronizacionFirebase();
+  }
+
+  Future<void> _cargarPartidosLocales() async {
+    partidosLocales = await PartidosLocalesService.cargar();
+    if (_docsFirestoreRaw.isNotEmpty || partidosLocales.isNotEmpty) {
+      _reprocesarDatosCombinados();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  Future<void> guardarPartidoLocal(PartidoGuardadoLocal partido) async {
+    partidosLocales = await PartidosLocalesService.guardar(partido);
+    _reprocesarDatosCombinados();
+  }
+
+  Future<void> eliminarPartidoLocal(String id) async {
+    partidosLocales = await PartidosLocalesService.eliminar(id);
+    if (_docsFirestoreRaw.isEmpty && partidosLocales.isEmpty) {
+      cargarDatosDemostracion();
+      notifyListeners();
+    } else {
+      _reprocesarDatosCombinados();
+    }
+  }
+
+  bool estaPartidoSincronizado(PartidoGuardadoLocal partido) {
+    if (_docsFirestoreRaw.isEmpty) return false;
+    final targetClave = '${partido.fecha}|${partido.torneo.trim().toLowerCase()}';
+    for (final m in _docsFirestoreRaw) {
+      final torneo = (m['torneo'] ?? 'Torneo').toString().trim().toLowerCase();
+      final dt = _parsearFecha(m['fecha']);
+      if (dt == null) continue;
+      final fechaISO = '${dt.year.toString().padLeft(4, '0')}-'
+          '${dt.month.toString().padLeft(2, '0')}-'
+          '${dt.day.toString().padLeft(2, '0')}';
+      if ('$fechaISO|$torneo' == targetClave) return true;
+    }
+    return false;
+  }
+
+  void _reprocesarDatosCombinados() {
+    if (_docsFirestoreRaw.isEmpty && partidosLocales.isEmpty) return;
+
+    final clavesFirestore = <String>{};
+    for (final m in _docsFirestoreRaw) {
+      final jugador = (m['jugador'] ?? m['nombre'] ?? '').toString().trim().toLowerCase();
+      final torneo = (m['torneo'] ?? 'Torneo').toString().trim().toLowerCase();
+      final dt = _parsearFecha(m['fecha']);
+      if (jugador.isEmpty || dt == null) continue;
+      final fechaISO = '${dt.year.toString().padLeft(4, '0')}-'
+          '${dt.month.toString().padLeft(2, '0')}-'
+          '${dt.day.toString().padLeft(2, '0')}';
+      clavesFirestore.add('$fechaISO|$torneo|$jugador');
+    }
+
+    final combinados = <Map<String, dynamic>>[..._docsFirestoreRaw];
+    for (final p in partidosLocales) {
+      for (final filaMap in p.toFirestoreStyleMaps()) {
+        final jugador = (filaMap['jugador'] ?? '').toString().trim().toLowerCase();
+        final torneo = (filaMap['torneo'] ?? 'Torneo').toString().trim().toLowerCase();
+        final clave = '${p.fecha}|$torneo|$jugador';
+        if (!clavesFirestore.contains(clave)) {
+          combinados.add(filaMap);
+        }
+      }
+    }
+
+    _procesarMapasDesdeFuente(combinados, hayFirestore: _docsFirestoreRaw.isNotEmpty);
   }
 
   void iniciarSincronizacionFirebase() {
@@ -405,7 +478,15 @@ class MotorEstadisticas extends ChangeNotifier {
           .snapshots()
           .listen((snapshot) {
         if (snapshot.docs.isNotEmpty) {
-          _procesarDatosDesdeFirestore(snapshot.docs);
+          final isoDocIdRe = RegExp(r'^\d{4}-\d{2}-\d{2}_');
+          final hayDocsIso = snapshot.docs.any((d) => isoDocIdRe.hasMatch(d.id));
+          final docsFiltrados = hayDocsIso
+              ? snapshot.docs.where((d) => isoDocIdRe.hasMatch(d.id)).toList()
+              : snapshot.docs;
+          _docsFirestoreRaw = docsFiltrados
+              .map((d) => Map<String, dynamic>.from(d.data() as Map))
+              .toList();
+          _reprocesarDatosCombinados();
         }
       }, onError: (_) {});
 
@@ -485,20 +566,13 @@ class MotorEstadisticas extends ChangeNotifier {
     return 'Rival';
   }
 
-  void _procesarDatosDesdeFirestore(List<QueryDocumentSnapshot> docs) {
-    final isoDocIdRe = RegExp(r'^\d{4}-\d{2}-\d{2}_');
-    final hayDocsIso = docs.any((d) => isoDocIdRe.hasMatch(d.id));
-    final docsFiltrados = hayDocsIso
-        ? docs.where((d) => isoDocIdRe.hasMatch(d.id)).toList()
-        : docs;
-
+  void _procesarMapasDesdeFuente(List<Map<String, dynamic>> docsFiltrados, {bool hayFirestore = true}) {
     // ── FASE 1: Agrupar filas por (fechaISO, torneo) ──────────────────────────
     // Cada combinación fecha+torneo → un partido real.
     // Usamos una clave estable: "YYYY-MM-DD|TORNEO"
     final Map<String, _GrupoPartido> grupos = {};
 
-    for (final doc in docsFiltrados) {
-      final map = doc.data() as Map<String, dynamic>;
+    for (final map in docsFiltrados) {
       final nombre = (map['jugador'] ?? map['nombre'] ?? '').toString().trim();
       if (nombre.isEmpty) continue;
 
@@ -663,7 +737,9 @@ class MotorEstadisticas extends ChangeNotifier {
       registros = agrupado.values.toList()
         ..sort((a, b) => b.indice.compareTo(a.indice)); // Orden por rendimiento
       partidos = nuevosPartidos.values.toList(); // Ya en orden cronológico
-      conectadoAFirebase = true;
+      if (hayFirestore) {
+        conectadoAFirebase = true;
+      }
       if (idJugadorSesion == null || !registros.any((r) => r.jugador.id == idJugadorSesion)) {
         idJugadorSesion = registros.first.jugador.id;
       }
