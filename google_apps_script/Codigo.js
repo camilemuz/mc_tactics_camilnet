@@ -42,6 +42,7 @@ function onOpen() {
     .addItem('🚀 Sincronizar Todo a Firebase (1 llamada)', 'sincronizarTodoManual')
     .addItem('⚡ Activar Sincronización Automática (Eficiente)', 'instalarTriggersAutomaticos')
     .addItem('🧹 Limpiar BD y Resincronizar (Elimina duplicados antiguos)', 'limpiarColeccionYResincronizar')
+    .addItem('🛠️ Reparar Fórmulas del Libro (#REF! y Rangos)', 'repararFormulasHojas')
     .addSeparator()
     .addItem('🔍 Probar Conexión con Firebase', 'probarConexion')
     .addItem('🛑 Detener Triggers Automáticos', 'eliminarTodosLosTriggers')
@@ -675,5 +676,222 @@ function limpiarColeccionYResincronizar() {
     sincronizarTodoManual();
   } catch (err) {
     ui.alert('Error', err.message, ui.ButtonSet.OK);
+  }
+}
+
+/**
+ * Versión silenciosa (para ejecutar desde el editor de Apps Script sin diálogos UI).
+ * Repara todas las fórmulas rotas (#REF!) y rangos que empezaban en fila 5
+ * (excluyendo fila 4) en todo el libro, sin alterar datos ingresados ni formatos.
+ */
+function repararFormulasHojasSilencioso() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheetRG = obtenerHojaRegistro(ss);
+  const rgName = sheetRG ? sheetRG.getName() : CONFIG.SHEET_NAME;
+  const rgRef = "'" + rgName.replace(/'/g, "''") + "'!";
+  const reFila5 = /(\$?[A-Z]{1,2}\$?)5:(\$?[A-Z]{1,2}\$?)100[014]\b/g;
+
+  // En configuraciones regionales con coma decimal (ej. es_BO), Google Sheets exige ';' como separador
+  const loc = (ss.getSpreadsheetLocale() || 'en_US').toLowerCase();
+  const sep = /^(es|pt|fr|de|it|nl|pl|ru|tr|sv|da|fi|no|cs|sk|hu|ro|bg|hr|sl|el|uk|vi|id)/.test(loc) ? ';' : ',';
+
+  function buscarHoja(nombreExacto, subtexto) {
+    const directa = ss.getSheetByName(nombreExacto);
+    if (directa) return directa;
+    const hojas = ss.getSheets();
+    for (let i = 0; i < hojas.length; i++) {
+      if (hojas[i].getName().toLowerCase().indexOf(subtexto.toLowerCase()) >= 0) {
+        return hojas[i];
+      }
+    }
+    return null;
+  }
+
+  function actualizarRangosFila4(range) {
+    const formulas = range.getFormulas();
+    const r0 = range.getRow();
+    const c0 = range.getColumn();
+    const hoja = range.getSheet();
+    let cambios = 0;
+
+    for (let r = 0; r < formulas.length; r++) {
+      for (let c = 0; c < formulas[r].length; c++) {
+        const f = formulas[r][c];
+        if (!f) continue;
+        const nueva = f.replace(reFila5, function(_, col1, col2) {
+          return col1 + '4:' + col2 + '1004';
+        });
+        if (nueva !== f) {
+          hoja.getRange(r0 + r, c0 + c).setFormula(nueva);
+          cambios++;
+        }
+      }
+    }
+    return cambios;
+  }
+
+  // ── 1. 📋 Registro Global: reparar V, W, X y AB con setFormulas() y separador local ─
+  let rgArregladas = 0;
+  if (sheetRG) {
+    const maxFila = Math.min(Math.max(sheetRG.getLastRow(), 1004), sheetRG.getMaxRows());
+    const colA = sheetRG.getRange(4, 1, maxFila - 3, 1).getValues();
+
+    let bloqueInicio = null;
+    let bloqueVWX = [];
+    let bloqueAB = [];
+
+    function volcarBloque() {
+      if (bloqueInicio !== null && bloqueVWX.length > 0) {
+        sheetRG.getRange(bloqueInicio, 22, bloqueVWX.length, 3).setFormulas(bloqueVWX);
+        sheetRG.getRange(bloqueInicio, 28, bloqueAB.length, 1).setFormulas(bloqueAB);
+        rgArregladas += bloqueVWX.length;
+      }
+      bloqueInicio = null;
+      bloqueVWX = [];
+      bloqueAB = [];
+    }
+
+    for (let i = 0; i < colA.length; i++) {
+      const fila = 4 + i;
+      const textoA = String(colA[i][0] || '');
+      const esBanner = textoA.indexOf('Ingres') >= 0 || textoA.indexOf('El Índice de Rendimiento') >= 0;
+      if (esBanner) {
+        volcarBloque();
+        continue;
+      }
+      if (bloqueInicio === null) bloqueInicio = fila;
+      bloqueVWX.push([
+        '=IFERROR(SUM(G' + fila + ':O' + fila + ')' + sep + '0)',
+        '=IFERROR(SUM(P' + fila + ':T' + fila + ')' + sep + '0)',
+        '=IF(AND(V' + fila + '=0' + sep + 'W' + fila + '=0)' + sep + '""' + sep + 'V' + fila + '-W' + fila + ')',
+      ]);
+      bloqueAB.push([
+        '=IF(E' + fila + '=""' + sep + '""' + sep + 'IF(AA' + fila + '<>""' + sep + 'AA' + fila + sep + 'IF(Y' + fila + '<>""' + sep + 'Y' + fila + sep + '90))-IF(Z' + fila + '<>""' + sep + 'Z' + fila + sep + '0))',
+      ]);
+    }
+    volcarBloque();
+  }
+
+  // ── 2. 📊 Stats Globales: rangos desde fila 4 y 5 celdas #REF! ─────────────
+  const sheetStats = buscarHoja('📊 Stats Globales', 'stats globales');
+  if (sheetStats) {
+    actualizarRangosFila4(sheetStats.getRange('A1:H20'));
+    sheetStats.getRange('E4').setFormula('=IFERROR(IF(A4=0' + sep + '0' + sep + 'ROUND(SUM(' + rgRef + 'X4:X1004)/A4' + sep + '2))' + sep + '0)');
+    sheetStats.getRange('E14').setFormula('=IFERROR(ARRAYFORMULA(MAX(IF(' + rgRef + 'E4:E1004<>""' + sep + rgRef + 'M4:M1004+' + rgRef + 'N4:N1004+' + rgRef + 'O4:O1004' + sep + '0)))' + sep + '0)');
+    sheetStats.getRange('F14').setFormula('=IFERROR(ARRAYFORMULA(SUM(IF((' + rgRef + 'E4:E1004<>"")*((' + rgRef + 'M4:M1004+' + rgRef + 'N4:N1004+' + rgRef + 'O4:O1004)>0)' + sep + '1' + sep + '0)))' + sep + '0)');
+    sheetStats.getRange('E15').setFormula('=IFERROR(ARRAYFORMULA(MAX(IF(' + rgRef + 'E4:E1004<>""' + sep + rgRef + 'P4:P1004+' + rgRef + 'Q4:Q1004+' + rgRef + 'R4:R1004' + sep + '0)))' + sep + '0)');
+    sheetStats.getRange('F15').setFormula('=IFERROR(ARRAYFORMULA(SUM(IF((' + rgRef + 'E4:E1004<>"")*((' + rgRef + 'P4:P1004+' + rgRef + 'Q4:Q1004+' + rgRef + 'R4:R1004)>0)' + sep + '1' + sep + '0)))' + sep + '0)');
+  }
+
+  // ── 3. 🎯 Perfil Individual: rangos desde fila 4 y 104 celdas #REF! ────────
+  const sheetPerfil = buscarHoja('🎯 Perfil Individual', 'perfil individual');
+  if (sheetPerfil) {
+    actualizarRangosFila4(sheetPerfil.getRange('A1:R40'));
+    sheetPerfil.getRange('Q8').setFormula('=IFERROR(SUMIF(' + rgRef + 'E4:E1004' + sep + 'D3' + sep + rgRef + 'M4:M1004)+SUMIF(' + rgRef + 'E4:E1004' + sep + 'D3' + sep + rgRef + 'N4:N1004)+SUMIF(' + rgRef + 'E4:E1004' + sep + 'D3' + sep + rgRef + 'O4:O1004)' + sep + '0)');
+    sheetPerfil.getRange('Q9').setFormula('=IFERROR(SUMIF(' + rgRef + 'E4:E1004' + sep + 'D3' + sep + rgRef + 'P4:P1004)+SUMIF(' + rgRef + 'E4:E1004' + sep + 'D3' + sep + rgRef + 'Q4:Q1004)+SUMIF(' + rgRef + 'E4:E1004' + sep + 'D3' + sep + rgRef + 'R4:R1004)' + sep + '0)');
+    sheetPerfil.getRange('G19').setFormula('=IFERROR(ARRAYFORMULA(SUM(IF((' + rgRef + 'E4:E1004=D3)*((' + rgRef + 'M4:M1004+' + rgRef + 'N4:N1004+' + rgRef + 'O4:O1004)>0)' + sep + '1' + sep + '0)))' + sep + '0)');
+    sheetPerfil.getRange('G20').setFormula('=IFERROR(ARRAYFORMULA(SUM(IF((' + rgRef + 'E4:E1004=D3)*((' + rgRef + 'P4:P1004+' + rgRef + 'Q4:Q1004+' + rgRef + 'R4:R1004)>0)' + sep + '1' + sep + '0)))' + sep + '0)');
+
+    // Reparar evolución partido a partido A41:E90 con FILTER nativo (sin #REF! y desde fila 4)
+    const formulasAE = [];
+    for (let k = 1; k <= 50; k++) {
+      formulasAE.push([
+        '=IF(' + k + '<=COUNTIF(' + rgRef + '$E$4:$E$1004' + sep + '$D$3)' + sep + k + sep + '"")',
+        '=IFERROR(INDEX(FILTER(' + rgRef + '$B$4:$B$1004' + sep + rgRef + '$E$4:$E$1004=$D$3)' + sep + k + ')' + sep + '"")',
+        '=IFERROR(INDEX(FILTER(' + rgRef + '$C$4:$C$1004' + sep + rgRef + '$E$4:$E$1004=$D$3)' + sep + k + ')' + sep + '"")',
+        '=IFERROR(INDEX(FILTER(' + rgRef + '$V$4:$V$1004' + sep + rgRef + '$E$4:$E$1004=$D$3)' + sep + k + ')' + sep + '"")',
+        '=IFERROR(INDEX(FILTER(' + rgRef + '$W$4:$W$1004' + sep + rgRef + '$E$4:$E$1004=$D$3)' + sep + k + ')' + sep + '"")',
+      ]);
+    }
+    sheetPerfil.getRange(41, 1, 50, 5).setFormulas(formulasAE);
+  }
+
+  // ── 4. 🏆 Comparativa Plantel: incluir fila 4 y destrabar derrame de 38 jug.
+  const sheetPlantel = buscarHoja('🏆 Comparativa Plantel', 'comparativa plantel');
+  if (sheetPlantel) {
+    sheetPlantel.getRange('A5:A100').clearContent();
+    sheetPlantel.getRange('A4').setFormula('=SORT(UNIQUE(TOCOL(' + rgRef + 'E4:E1004' + sep + '1)))');
+    actualizarRangosFila4(sheetPlantel.getRange('B4:V4'));
+  }
+
+  // ── 5. Calc_Insights: incluir fila 4 ───────────────────────────────────────
+  const sheetInsights = buscarHoja('Calc_Insights', 'calc_insights');
+  if (sheetInsights) {
+    actualizarRangosFila4(sheetInsights.getRange('A1:H30'));
+  }
+
+  // ── 6. 🎖️ Constancia Individual: incluir fila 4 en tabla FILTER (B14) ──────
+  const sheetConst = buscarHoja('🎖️ Constancia Individual', 'constancia individual');
+  if (sheetConst) {
+    actualizarRangosFila4(sheetConst.getRange('B14:B14'));
+  }
+
+  // ── 7. 📅 Análisis por Fecha: incluir fila 4 en ranking diario (C29:M37) ───
+  const sheetFecha = buscarHoja('📅 Análisis por Fecha', 'análisis por fecha');
+  if (sheetFecha) {
+    actualizarRangosFila4(sheetFecha.getRange('C29:M37'));
+  }
+
+  SpreadsheetApp.flush();
+
+  // Contar si quedó algún #REF! o #ERROR! en todo el libro
+  let refsRestantes = 0;
+  let erroresRestantes = 0;
+  const hojas = ss.getSheets();
+  for (let h = 0; h < hojas.length; h++) {
+    const sh = hojas[h];
+    const rMax = sh.getLastRow();
+    const cMax = sh.getLastColumn();
+    if (rMax === 0 || cMax === 0) continue;
+    const fms = sh.getRange(1, 1, rMax, cMax).getFormulas();
+    const vals = sh.getRange(1, 1, rMax, cMax).getValues();
+    for (let r = 0; r < fms.length; r++) {
+      for (let c = 0; c < fms[r].length; c++) {
+        if (fms[r][c] && fms[r][c].indexOf('#REF!') >= 0) refsRestantes++;
+        if (vals[r][c] === '#ERROR!') erroresRestantes++;
+      }
+    }
+  }
+
+  // Resincronizar Firestore con los valores recalculados
+  if (sheetRG) {
+    sincronizarHojaEnLote(sheetRG, true);
+  }
+
+  const resumen = {
+    locale: loc,
+    sep: sep,
+    rgFilasReparadas: rgArregladas,
+    refsRestantesEnLibro: refsRestantes,
+    erroresParseRestantes: erroresRestantes,
+    rgW4: sheetRG ? [sheetRG.getRange('W4').getFormula(), sheetRG.getRange('W4').getValue()] : null,
+    statsA4_E4: sheetStats ? sheetStats.getRange('A4:E4').getValues()[0] : null,
+    statsRecup_Perd: sheetStats ? sheetStats.getRange('C14:G15').getValues() : null,
+    fechaP5_P6_AccNeg: sheetFecha ? sheetFecha.getRange('G12:H12').getValues()[0] : null,
+    fechaP5_P6_Indice: sheetFecha ? sheetFecha.getRange('G13:H13').getValues()[0] : null,
+    constanciaKpis: sheetConst ? [sheetConst.getRange('E8').getValue(), sheetConst.getRange('L8').getValue(), sheetConst.getRange('O8').getValue()] : null,
+    plantelJugadores: sheetPlantel ? sheetPlantel.getRange('A4:A60').getValues().filter(function(r) { return r[0] !== ''; }).length : 0,
+    plantelMinTotales: sheetPlantel ? sheetPlantel.getRange('S4:S60').getValues().reduce(function(acc, r) { return acc + (Number(r[0]) || 0); }, 0) : 0,
+  };
+  console.log('REPARACION COMPLETADA:', JSON.stringify(resumen));
+  return resumen;
+}
+
+/**
+ * Opción de menú interactiva para reparar fórmulas rotas (#REF! y rangos desde fila 4).
+ */
+function repararFormulasHojas() {
+  const ui = SpreadsheetApp.getUi();
+  try {
+    const resumen = repararFormulasHojasSilencioso();
+    ui.alert(
+      '¡Fórmulas Reparadas!',
+      `Se repararon ${resumen.rgFilasReparadas} filas de Registro Global y todas las hojas analíticas.\n` +
+      `Errores #REF! restantes en el libro: ${resumen.refsRestantesEnLibro}\n` +
+      `Jugadores en Comparativa Plantel: ${resumen.plantelJugadores} (${resumen.plantelMinTotales} min)`,
+      ui.ButtonSet.OK
+    );
+  } catch (err) {
+    ui.alert('Error al reparar fórmulas', err.message, ui.ButtonSet.OK);
   }
 }
