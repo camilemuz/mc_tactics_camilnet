@@ -549,14 +549,18 @@ class PartidoGuardadoLocal {
 class PartidosLocalesService {
   static const String _storageKey = 'mc_tactics_partidos_locales_v1';
   static const String _geminiKeyPref = 'mc_tactics_gemini_api_key_v1';
+  static const String _proxyUrlPref = 'mc_tactics_scouting_proxy_url_v1';
+
+  static const String envGeminiApiKey = String.fromEnvironment('GEMINI_API_KEY');
+  static const String envScoutingProxyUrl = String.fromEnvironment('SCOUTING_API_URL');
 
   static Future<String> cargarGeminiApiKey() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getString(_geminiKeyPref)?.trim() ?? '';
-    } catch (_) {
-      return '';
-    }
+      final saved = prefs.getString(_geminiKeyPref)?.trim() ?? '';
+      if (saved.isNotEmpty) return saved;
+    } catch (_) {}
+    return envGeminiApiKey.trim();
   }
 
   static Future<void> guardarGeminiApiKey(String apiKey) async {
@@ -567,6 +571,27 @@ class PartidosLocalesService {
         await prefs.remove(_geminiKeyPref);
       } else {
         await prefs.setString(_geminiKeyPref, limpio);
+      }
+    } catch (_) {}
+  }
+
+  static Future<String> cargarProxyUrl() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_proxyUrlPref)?.trim() ?? '';
+      if (saved.isNotEmpty) return saved;
+    } catch (_) {}
+    return envScoutingProxyUrl.trim();
+  }
+
+  static Future<void> guardarProxyUrl(String url) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final limpio = url.trim().replaceAll(RegExp(r'/+$'), '');
+      if (limpio.isEmpty) {
+        await prefs.remove(_proxyUrlPref);
+      } else {
+        await prefs.setString(_proxyUrlPref, limpio);
       }
     } catch (_) {}
   }

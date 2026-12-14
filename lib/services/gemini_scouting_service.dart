@@ -59,19 +59,39 @@ class GeminiScoutingService {
   /// MODO FOTO: Escanea la hoja impresa "📋 Scouting Partido" con sistema de cuadraditos de 5 líneas (truco).
   static Future<ResultadoEscaneoHoja> escanearHoja({
     required String apiKey,
+    String proxyBaseUrl = '',
     required Uint8List imageBytes,
     required String mimeType,
     required List<Map<String, String>> plantel,
   }) async {
-    if (apiKey.trim().isEmpty) {
-      throw Exception('Configura tu API Key de Gemini primero para escanear fotos.');
+    final proxy = proxyBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (proxy.isEmpty && apiKey.trim().isEmpty) {
+      throw Exception(
+        'Configura tu GEMINI_API_KEY (--dart-define o botón 🔑) o una URL de backend proxy para escanear fotos.',
+      );
     }
 
-    final rosterContext = plantel.isNotEmpty
-        ? 'Plantel oficial del club MC Emprender (usa estos nombres exactos y posiciones si la letra a mano se parece): ${plantel.map((p) => '${p['nombre']} (${p['pos']})').join(', ')}.'
-        : 'Club: MC Emprender.';
+    Map<String, dynamic> parsed;
+    if (proxy.isNotEmpty) {
+      final resp = await http.post(
+        Uri.parse('$proxy/api/scouting/escanear-hoja'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'imageBase64': base64Encode(imageBytes),
+          'mimeType': mimeType == 'image/jpg' ? 'image/jpeg' : mimeType,
+          'jugadoresPlantel': plantel,
+        }),
+      );
+      if (resp.statusCode != 200) {
+        throw Exception('Error Proxy (HTTP ${resp.statusCode}): ${_extraerError(resp.body)}');
+      }
+      parsed = jsonDecode(resp.body) as Map<String, dynamic>;
+    } else {
+      final rosterContext = plantel.isNotEmpty
+          ? 'Plantel oficial del club MC Emprender (usa estos nombres exactos y posiciones si la letra a mano se parece): ${plantel.map((p) => '${p['nombre']} (${p['pos']})').join(', ')}.'
+          : 'Club: MC Emprender.';
 
-    final prompt = '''Eres un analista de fútbol experto en digitalizar la hoja impresa "📋 Scouting Partido" del club MC Emprender.
+      final prompt = '''Eres un analista de fútbol experto en digitalizar la hoja impresa "📋 Scouting Partido" del club MC Emprender.
 Analiza la foto de la hoja de papel con anotaciones manuales.
 
 CÓMO ANOTA EL ENTRENADOR EN CADA CASILLA (MUY IMPORTANTE — SISTEMA DE CUADRADITOS DE 5 LÍNEAS / FÓSFOROS):
@@ -112,39 +132,40 @@ INSTRUCCIONES CRÍTICAS:
   ]
 }''';
 
-    final body = {
-      'contents': [
-        {
-          'role': 'user',
-          'parts': [
-            {
-              'inlineData': {
-                'mimeType': mimeType == 'image/jpg' ? 'image/jpeg' : mimeType,
-                'data': base64Encode(imageBytes),
+      final body = {
+        'contents': [
+          {
+            'role': 'user',
+            'parts': [
+              {
+                'inlineData': {
+                  'mimeType': mimeType == 'image/jpg' ? 'image/jpeg' : mimeType,
+                  'data': base64Encode(imageBytes),
+                },
               },
-            },
-            {'text': prompt},
-          ],
+              {'text': prompt},
+            ],
+          },
+        ],
+        'generationConfig': {
+          'responseMimeType': 'application/json',
+          'temperature': 0.1,
         },
-      ],
-      'generationConfig': {
-        'responseMimeType': 'application/json',
-        'temperature': 0.1,
-      },
-    };
+      };
 
-    final resp = await http.post(
-      _endpoint(apiKey),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode(body),
-    );
+      final resp = await http.post(
+        _endpoint(apiKey),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(body),
+      );
 
-    if (resp.statusCode != 200) {
-      throw Exception('Error Gemini (HTTP ${resp.statusCode}): ${_extraerError(resp.body)}');
+      if (resp.statusCode != 200) {
+        throw Exception('Error Gemini (HTTP ${resp.statusCode}): ${_extraerError(resp.body)}');
+      }
+
+      final jsonText = _extraerTextoRespuesta(resp.body);
+      parsed = jsonDecode(jsonText) as Map<String, dynamic>;
     }
-
-    final jsonText = _extraerTextoRespuesta(resp.body);
-    final parsed = jsonDecode(jsonText) as Map<String, dynamic>;
     final duracion = _clampInt(parsed['duracion'], 20, 130, 90);
     final rawJugadores = (parsed['jugadores'] as List<dynamic>? ?? []);
 
@@ -212,19 +233,44 @@ INSTRUCCIONES CRÍTICAS:
     );
   }
 
-  /// MODO VOZ IA: Respaldo con Gemini para frases naturales o múltiples jugadas.
+  /// MODO VOZ IA: Respaldo con Gemini (directo o vía proxy) para frases naturales o múltiples jugadas.
   static Future<List<AccionVozInterpretada>> interpretarVoz({
     required String apiKey,
+    String proxyBaseUrl = '',
     required String texto,
     required int minutoActual,
     required List<FilaScoutingPartido> filas,
   }) async {
-    if (apiKey.trim().isEmpty) return [];
+    final proxy = proxyBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (proxy.isEmpty && apiKey.trim().isEmpty) return [];
 
-    final titulares = filas.where((f) => f.enCancha).map((j) => '#${j.dorsal} ${j.nombre} (${j.pos})').join(', ');
-    final suplentes = filas.where((f) => !f.enCancha).map((j) => '#${j.dorsal} ${j.nombre} (${j.pos})').join(', ');
+    Map<String, dynamic> parsed;
+    if (proxy.isNotEmpty) {
+      final resp = await http.post(
+        Uri.parse('$proxy/api/scouting/interpretar-voz'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'texto': texto,
+          'minutoActual': minutoActual,
+          'titulares': filas
+              .where((f) => f.enCancha)
+              .map((j) => {'dorsal': j.dorsal, 'nombre': j.nombre, 'pos': j.pos})
+              .toList(),
+          'suplentes': filas
+              .where((f) => !f.enCancha)
+              .map((j) => {'dorsal': j.dorsal, 'nombre': j.nombre, 'pos': j.pos})
+              .toList(),
+        }),
+      );
+      if (resp.statusCode != 200) {
+        throw Exception('Error Proxy Voz (HTTP ${resp.statusCode}): ${_extraerError(resp.body)}');
+      }
+      parsed = jsonDecode(resp.body) as Map<String, dynamic>;
+    } else {
+      final titulares = filas.where((f) => f.enCancha).map((j) => '#${j.dorsal} ${j.nombre} (${j.pos})').join(', ');
+      final suplentes = filas.where((f) => !f.enCancha).map((j) => '#${j.dorsal} ${j.nombre} (${j.pos})').join(', ');
 
-    final prompt = '''Eres asistente de scouting en tiempo real de MC Emprender.
+      final prompt = '''Eres asistente de scouting en tiempo real de MC Emprender.
 Convierte esta frase dictada en acciones JSON.
 MINUTO ACTUAL: $minutoActual'
 TITULARES EN CANCHA: ${titulares.isEmpty ? 'Sin lista' : titulares}
@@ -235,31 +281,32 @@ Para sustituciones usa tipo="cambio" con "sale", "entra" y "minuto".
 Devuelve SOLO JSON: {"acciones":[{"tipo":"accion","jugador":"NOMBRE","campo":"pl","cantidad":1,"minuto":$minutoActual,"resumen":"NOMBRE · Pase Largo (+1)"}]}
 FRASE DICTADA: "$texto"''';
 
-    final resp = await http.post(
-      _endpoint(apiKey),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'contents': [
-          {
-            'role': 'user',
-            'parts': [
-              {'text': prompt},
-            ],
+      final resp = await http.post(
+        _endpoint(apiKey),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'contents': [
+            {
+              'role': 'user',
+              'parts': [
+                {'text': prompt},
+              ],
+            },
+          ],
+          'generationConfig': {
+            'responseMimeType': 'application/json',
+            'temperature': 0.1,
           },
-        ],
-        'generationConfig': {
-          'responseMimeType': 'application/json',
-          'temperature': 0.1,
-        },
-      }),
-    );
+        }),
+      );
 
-    if (resp.statusCode != 200) {
-      throw Exception('Error Gemini Voz (HTTP ${resp.statusCode}): ${_extraerError(resp.body)}');
+      if (resp.statusCode != 200) {
+        throw Exception('Error Gemini Voz (HTTP ${resp.statusCode}): ${_extraerError(resp.body)}');
+      }
+
+      final jsonText = _extraerTextoRespuesta(resp.body);
+      parsed = jsonDecode(jsonText) as Map<String, dynamic>;
     }
-
-    final jsonText = _extraerTextoRespuesta(resp.body);
-    final parsed = jsonDecode(jsonText) as Map<String, dynamic>;
     final raw = (parsed['acciones'] as List<dynamic>? ?? []);
     final out = <AccionVozInterpretada>[];
 

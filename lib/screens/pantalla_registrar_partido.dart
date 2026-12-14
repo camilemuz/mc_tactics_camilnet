@@ -56,10 +56,11 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
   bool _corriendo = false;
   int _segundos = 0;
 
-  // Voz (speech_to_text)
+  // Voz (speech_to_text — modo manos libres continuo)
   final stt.SpeechToText _speech = stt.SpeechToText();
   bool _micDisponible = false;
   bool _escuchando = false;
+  bool _manosLibresActivo = false;
   bool _procesandoVozIA = false;
   String _textoParcialVoz = '';
 
@@ -70,6 +71,9 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
   bool _escaneandoFoto = false;
   String? _notasLecturaIA;
   String _geminiApiKey = '';
+  String _proxyUrl = '';
+
+  bool get _iaConfigurada => _geminiApiKey.isNotEmpty || _proxyUrl.isNotEmpty;
 
   @override
   void initState() {
@@ -88,16 +92,33 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
 
   Future<void> _inicializarVozYClave() async {
     final key = await PartidosLocalesService.cargarGeminiApiKey();
+    final proxy = await PartidosLocalesService.cargarProxyUrl();
     bool disponible = false;
     try {
       disponible = await _speech.initialize(
         onStatus: (status) {
-          if (mounted && (status == 'done' || status == 'notListening')) {
+          if (!mounted) return;
+          if (status == 'done' || status == 'notListening') {
             setState(() => _escuchando = false);
+            if (_manosLibresActivo) {
+              Future.delayed(const Duration(milliseconds: 350), () {
+                if (mounted && _manosLibresActivo && !_escuchando) {
+                  _iniciarEscuchaContinua();
+                }
+              });
+            }
           }
         },
         onError: (_) {
-          if (mounted) setState(() => _escuchando = false);
+          if (!mounted) return;
+          setState(() => _escuchando = false);
+          if (_manosLibresActivo) {
+            Future.delayed(const Duration(milliseconds: 800), () {
+              if (mounted && _manosLibresActivo && !_escuchando) {
+                _iniciarEscuchaContinua();
+              }
+            });
+          }
         },
       );
     } catch (_) {
@@ -106,6 +127,7 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
     if (mounted) {
       setState(() {
         _geminiApiKey = key;
+        _proxyUrl = proxy;
         _micDisponible = disponible;
       });
     }
@@ -163,21 +185,8 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
     });
   }
 
-  Future<void> _toggleMicrofono() async {
-    if (!_micDisponible) {
-      AppFeedback.mostrarError(
-        context,
-        titulo: 'Micrófono no disponible',
-        mensaje: 'Tu navegador/dispositivo no permitió reconocimiento de voz directo. Puedes usar el micrófono del teclado en el campo de comando.',
-      );
-      return;
-    }
-    if (_escuchando) {
-      await _speech.stop();
-      setState(() => _escuchando = false);
-      return;
-    }
-
+  Future<void> _iniciarEscuchaContinua() async {
+    if (!_micDisponible || !_manosLibresActivo || !mounted) return;
     setState(() {
       _escuchando = true;
       _textoParcialVoz = '';
@@ -194,14 +203,34 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
         setState(() => _textoParcialVoz = result.recognizedWords);
         if (result.finalResult && result.recognizedWords.trim().isNotEmpty) {
           final frase = result.recognizedWords.trim();
-          setState(() {
-            _escuchando = false;
-            _textoParcialVoz = '';
-          });
+          setState(() => _textoParcialVoz = '');
           _procesarFrase(frase);
         }
       },
     );
+  }
+
+  Future<void> _toggleMicrofono() async {
+    if (!_micDisponible) {
+      AppFeedback.mostrarError(
+        context,
+        titulo: 'Micrófono no disponible',
+        mensaje: 'Tu navegador/dispositivo no permitió reconocimiento de voz directo. Puedes usar el micrófono del teclado en el campo de comando.',
+      );
+      return;
+    }
+    if (_manosLibresActivo) {
+      setState(() {
+        _manosLibresActivo = false;
+        _escuchando = false;
+        _textoParcialVoz = '';
+      });
+      await _speech.stop();
+      return;
+    }
+
+    setState(() => _manosLibresActivo = true);
+    await _iniciarEscuchaContinua();
   }
 
   Future<void> _procesarFrase(String texto) async {
@@ -215,12 +244,13 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
       return;
     }
 
-    // 2. Respaldo opcional con Gemini IA si hay API Key configurada
-    if (_geminiApiKey.isNotEmpty) {
+    // 2. Respaldo opcional con Gemini IA (directo o proxy) si está configurado
+    if (_iaConfigurada) {
       setState(() => _procesandoVozIA = true);
       try {
         final iaAcciones = await GeminiScoutingService.interpretarVoz(
           apiKey: _geminiApiKey,
+          proxyBaseUrl: _proxyUrl,
           texto: limpio,
           minutoActual: _minutoActual,
           filas: _filas,
@@ -350,9 +380,9 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
 
   Future<void> _escanearFotoConGemini() async {
     if (_fotoBytes == null) return;
-    if (_geminiApiKey.isEmpty) {
+    if (!_iaConfigurada) {
       await _mostrarDialogoConfigGemini();
-      if (_geminiApiKey.isEmpty) return;
+      if (!_iaConfigurada) return;
     }
 
     setState(() {
@@ -367,6 +397,7 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
 
       final res = await GeminiScoutingService.escanearHoja(
         apiKey: _geminiApiKey,
+        proxyBaseUrl: _proxyUrl,
         imageBytes: _fotoBytes!,
         mimeType: _fotoMime,
         plantel: plantel,
@@ -400,27 +431,37 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
   }
 
   Future<void> _mostrarDialogoConfigGemini() async {
-    final ctrl = TextEditingController(text: _geminiApiKey);
+    final keyCtrl = TextEditingController(text: _geminiApiKey);
+    final proxyCtrl = TextEditingController(text: _proxyUrl);
     await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF131823),
-        title: const Text('Clave API de Gemini (Solo en tu dispositivo)', style: TextStyle(color: Colors.white, fontSize: 15)),
+        title: const Text('Configuración IA (Gemini / Proxy)', style: TextStyle(color: Colors.white, fontSize: 15)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Se guarda únicamente en este dispositivo para escanear fotos de hojas ("cuadraditos de 5 líneas") y respaldo de voz IA. Nunca se sube a GitHub.',
+              'Puedes usar GEMINI_API_KEY (o compilar con --dart-define=GEMINI_API_KEY=...) o una URL de backend proxy. Se guarda solo en tu dispositivo.',
               style: TextStyle(color: Colors.white60, fontSize: 12),
             ),
             const SizedBox(height: 12),
             TextField(
-              controller: ctrl,
+              controller: keyCtrl,
               obscureText: true,
               decoration: const InputDecoration(
                 labelText: 'GEMINI_API_KEY',
                 hintText: 'AIza...',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: proxyCtrl,
+              decoration: const InputDecoration(
+                labelText: 'URL Backend Proxy (opcional)',
+                hintText: 'https://tu-servidor.run.app',
                 border: OutlineInputBorder(),
               ),
             ),
@@ -431,12 +472,21 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFB800), foregroundColor: Colors.black),
             onPressed: () async {
-              final k = ctrl.text.trim();
+              final k = keyCtrl.text.trim();
+              final p = proxyCtrl.text.trim();
               await PartidosLocalesService.guardarGeminiApiKey(k);
-              if (mounted) setState(() => _geminiApiKey = k);
+              await PartidosLocalesService.guardarProxyUrl(p);
+              final kEff = await PartidosLocalesService.cargarGeminiApiKey();
+              final pEff = await PartidosLocalesService.cargarProxyUrl();
+              if (mounted) {
+                setState(() {
+                  _geminiApiKey = kEff;
+                  _proxyUrl = pEff;
+                });
+              }
               if (ctx.mounted) Navigator.pop(ctx);
             },
-            child: const Text('Guardar clave', style: TextStyle(fontWeight: FontWeight.bold)),
+            child: const Text('Guardar', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -696,6 +746,7 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
 
   @override
   void dispose() {
+    _manosLibresActivo = false;
     _timer?.cancel();
     _speech.stop();
     _tabCtrl.dispose();
@@ -735,11 +786,11 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Configurar Gemini API Key (Foto / Voz IA)',
+                    tooltip: 'Configurar Gemini API Key o Proxy (Foto / Voz IA)',
                     icon: Icon(
                       Icons.key,
                       size: 18,
-                      color: _geminiApiKey.isNotEmpty ? const Color(0xFF00E676) : Colors.white54,
+                      color: _iaConfigurada ? const Color(0xFF00E676) : Colors.white54,
                     ),
                     onPressed: _mostrarDialogoConfigGemini,
                   ),
@@ -980,13 +1031,13 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
                       children: [
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: _escuchando ? const Color(0xFFD32F2F) : const Color(0xFFFFB800),
-                            foregroundColor: _escuchando ? Colors.white : Colors.black,
+                            backgroundColor: _manosLibresActivo ? const Color(0xFFD32F2F) : const Color(0xFFFFB800),
+                            foregroundColor: _manosLibresActivo ? Colors.white : Colors.black,
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
                           ),
-                          icon: Icon(_escuchando ? Icons.mic_off : Icons.mic, size: 18),
+                          icon: Icon(_manosLibresActivo ? Icons.mic_off : Icons.mic, size: 18),
                           label: Text(
-                            _escuchando ? 'Escuchando...' : 'Dictar',
+                            _manosLibresActivo ? 'Detener Voz' : 'Manos Libres',
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                           onPressed: _toggleMicrofono,
@@ -1160,13 +1211,13 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
                           icon: Icon(
                             Icons.key,
                             size: 16,
-                            color: _geminiApiKey.isNotEmpty ? const Color(0xFF00E676) : const Color(0xFFFFB800),
+                            color: _iaConfigurada ? const Color(0xFF00E676) : const Color(0xFFFFB800),
                           ),
                           label: Text(
-                            _geminiApiKey.isNotEmpty ? 'Clave IA lista' : 'Configurar clave IA',
+                            _iaConfigurada ? 'IA configurada' : 'Configurar clave / proxy IA',
                             style: TextStyle(
                               fontSize: 11,
-                              color: _geminiApiKey.isNotEmpty ? const Color(0xFF00E676) : const Color(0xFFFFB800),
+                              color: _iaConfigurada ? const Color(0xFF00E676) : const Color(0xFFFFB800),
                             ),
                           ),
                           onPressed: _mostrarDialogoConfigGemini,

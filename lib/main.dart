@@ -482,11 +482,9 @@ class _ShellPrincipalState extends State<ShellPrincipal> {
         'plantel': 2,
         'tactico': 3,
         'perfiles': 4,
-        'en_vivo': 5,
-        'constancia': 6,
-        'top10': 7,
-        'globales': 8,
-        'mapa': 9,
+        'constancia': 5,
+        'top10': 6,
+        'globales': 7,
       };
       final idx = mapaEntrenador[moduloId];
       if (idx != null) setState(() => _indiceSeleccionado = idx);
@@ -534,11 +532,6 @@ class _ShellPrincipalState extends State<ShellPrincipal> {
               icon: Icons.person_search_rounded,
             ),
             _ItemModulo(
-              widget: PantallaScouting(motor: _motor),
-              label: 'En Vivo',
-              icon: Icons.sports_soccer_rounded,
-            ),
-            _ItemModulo(
               widget: PantallaConstancia(motor: _motor),
               label: 'Constancia',
               icon: Icons.show_chart_rounded,
@@ -552,11 +545,6 @@ class _ShellPrincipalState extends State<ShellPrincipal> {
               widget: PantallaGlobal(motor: _motor),
               label: 'Métricas Globales',
               icon: Icons.public_rounded,
-            ),
-            _ItemModulo(
-              widget: MapaCalorTactico(motor: _motor),
-              label: 'Mapa de Calor',
-              icon: Icons.wb_sunny_rounded,
             ),
           ]
         : [
