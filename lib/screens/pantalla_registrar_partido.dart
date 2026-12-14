@@ -51,10 +51,13 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
   List<FilaScoutingPartido> _filas = [];
   final List<_LogEvento> _historial = [];
 
-  // Cronómetro
+  // Cronómetro y tiempos del partido
   Timer? _timer;
   bool _corriendo = false;
   int _segundos = 0;
+  String _fase = '1T'; // '1T', 'ET', '2T', 'FIN'
+  int _adicion1T = 0;
+  int _adicion2T = 0;
 
   // Voz (speech_to_text — modo manos libres continuo)
   final stt.SpeechToText _speech = stt.SpeechToText();
@@ -216,7 +219,82 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
     setState(() {
       _corriendo = false;
       _segundos = 0;
+      _fase = '1T';
+      _adicion1T = 0;
+      _adicion2T = 0;
+      _duracionCtrl.text = '90';
+      _filas = _filas
+          .map((f) => f.enCancha ? f.copyWith(minSalida: 90) : f)
+          .toList();
     });
+  }
+
+  void _actualizarDuracionConAdicion() {
+    final total = (90 + _adicion1T + _adicion2T).clamp(20, 130);
+    _duracionCtrl.text = '$total';
+    _filas = _filas
+        .map((f) => f.enCancha ? f.copyWith(minSalida: total) : f)
+        .toList();
+  }
+
+  void _finalizarPrimerTiempo() {
+    _timer?.cancel();
+    final min = _minutoActual;
+    final adicion = min > 45 ? (min - 45) : 0;
+    setState(() {
+      _corriendo = false;
+      _fase = 'ET';
+      _adicion1T = adicion;
+      _actualizarDuracionConAdicion();
+    });
+    AppFeedback.mostrarInfo(
+      context,
+      titulo: 'Fin del 1er Tiempo',
+      mensaje: adicion > 0
+          ? "Adición 1T: +$adicion' · Duración total ajustada a $_duracion'."
+          : "1er Tiempo cerrado en $min'.",
+    );
+  }
+
+  void _iniciarSegundoTiempo() {
+    _timer?.cancel();
+    setState(() {
+      _fase = '2T';
+      _segundos = 45 * 60;
+      _corriendo = true;
+    });
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _segundos++);
+    });
+    AppFeedback.mostrarInfo(
+      context,
+      titulo: 'Inicio del 2do Tiempo',
+      mensaje: "Cronómetro iniciado en 45:00.",
+    );
+  }
+
+  void _finalizarSegundoTiempo() {
+    _timer?.cancel();
+    final min = _minutoActual;
+    final adicion = min > 90 ? (min - 90) : 0;
+    setState(() {
+      _corriendo = false;
+      _fase = 'FIN';
+      _adicion2T = adicion;
+      _actualizarDuracionConAdicion();
+    });
+    AppFeedback.mostrarExito(
+      context,
+      titulo: 'Partido Finalizado',
+      mensaje: "Duración total: $_duracion' (Adición 1T: +$_adicion1T' · 2T: +$_adicion2T').",
+    );
+  }
+
+  String _etiquetaMinutoConAdicion() {
+    final min = _minutoActual;
+    if (_fase == '1T' && min > 45) return "45+${min - 45}' (1T)";
+    if (_fase == '2T' && min > 90) return "90+${min - 90}' (2T)";
+    return "Min $min' ($_fase)";
   }
 
   void _ajustarMinuto(int deltaMin) {
@@ -1029,8 +1107,8 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
                             const Icon(Icons.timer_outlined, color: Color(0xFFFFB800), size: 22),
                             const SizedBox(width: 8),
                             Text(
-                              "${_formatoReloj()}  (Min $_minutoActual')",
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 18),
+                              "${_formatoReloj()}  ·  ${_etiquetaMinutoConAdicion()}",
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 17),
                             ),
                           ],
                         ),
@@ -1049,6 +1127,36 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
                             ),
                             OutlinedButton(onPressed: () => _ajustarMinuto(1), child: const Text('+1 min')),
                             OutlinedButton(onPressed: _reiniciarCronometro, child: const Text('00:00')),
+                            if (_fase == '1T')
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.amber.shade800,
+                                  foregroundColor: Colors.white,
+                                ),
+                                icon: const Icon(Icons.flag_outlined, size: 17),
+                                label: const Text('Fin 1T'),
+                                onPressed: _finalizarPrimerTiempo,
+                              ),
+                            if (_fase == 'ET')
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.lightBlueAccent,
+                                  foregroundColor: Colors.black,
+                                ),
+                                icon: const Icon(Icons.play_circle_outline, size: 17),
+                                label: const Text('Inicio 2T'),
+                                onPressed: _iniciarSegundoTiempo,
+                              ),
+                            if (_fase == '2T')
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFD32F2F),
+                                  foregroundColor: Colors.white,
+                                ),
+                                icon: const Icon(Icons.sports_score, size: 17),
+                                label: const Text('Fin 2T'),
+                                onPressed: _finalizarSegundoTiempo,
+                              ),
                             ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF1F2A3E),
