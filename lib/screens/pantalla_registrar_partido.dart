@@ -63,6 +63,7 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
   bool _manosLibresActivo = false;
   bool _procesandoVozIA = false;
   String _textoParcialVoz = '';
+  String? _localeId;
 
   // Foto de hoja (image_picker + Gemini)
   final ImagePicker _picker = ImagePicker();
@@ -94,12 +95,20 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
     final key = await PartidosLocalesService.cargarGeminiApiKey();
     final proxy = await PartidosLocalesService.cargarProxyUrl();
     bool disponible = false;
+    String? mejorLocale;
     try {
       disponible = await _speech.initialize(
         onStatus: (status) {
           if (!mounted) return;
           if (status == 'done' || status == 'notListening') {
-            setState(() => _escuchando = false);
+            final pendiente = _textoParcialVoz.trim();
+            setState(() {
+              _escuchando = false;
+              _textoParcialVoz = '';
+            });
+            if (pendiente.isNotEmpty) {
+              _procesarFrase(pendiente);
+            }
             if (_manosLibresActivo) {
               Future.delayed(const Duration(milliseconds: 350), () {
                 if (mounted && _manosLibresActivo && !_escuchando) {
@@ -109,9 +118,25 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
             }
           }
         },
-        onError: (_) {
+        onError: (err) {
           if (!mounted) return;
-          setState(() => _escuchando = false);
+          final msg = err.errorMsg.toLowerCase();
+          final permisoDenegado = msg.contains('not-allowed') ||
+              msg.contains('permission') ||
+              msg.contains('service-not-allowed') ||
+              msg.contains('audio-capture');
+          setState(() {
+            _escuchando = false;
+            if (permisoDenegado) _manosLibresActivo = false;
+          });
+          if (permisoDenegado) {
+            AppFeedback.mostrarError(
+              context,
+              titulo: 'Permiso de micrófono requerido',
+              mensaje: 'Habilita el micrófono en tu navegador/dispositivo para usar el dictado por voz.',
+            );
+            return;
+          }
           if (_manosLibresActivo) {
             Future.delayed(const Duration(milliseconds: 800), () {
               if (mounted && _manosLibresActivo && !_escuchando) {
@@ -121,6 +146,21 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
           }
         },
       );
+      if (disponible) {
+        final locales = await _speech.locales();
+        const preferidos = ['es_BO', 'es-BO', 'es_419', 'es-419', 'es_ES', 'es-ES', 'es_MX', 'es-MX'];
+        for (final p in preferidos) {
+          final match = locales.where((l) => l.localeId.toLowerCase() == p.toLowerCase()).firstOrNull;
+          if (match != null) {
+            mejorLocale = match.localeId;
+            break;
+          }
+        }
+        mejorLocale ??= locales
+            .where((l) => l.localeId.toLowerCase().startsWith('es'))
+            .map((l) => l.localeId)
+            .firstOrNull;
+      }
     } catch (_) {
       disponible = false;
     }
@@ -129,6 +169,7 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
         _geminiApiKey = key;
         _proxyUrl = proxy;
         _micDisponible = disponible;
+        _localeId = mejorLocale;
       });
     }
   }
@@ -186,15 +227,15 @@ class _PantallaRegistrarPartidoState extends State<PantallaRegistrarPartido>
   }
 
   Future<void> _iniciarEscuchaContinua() async {
-    if (!_micDisponible || !_manosLibresActivo || !mounted) return;
+    if (!_micDisponible || !_manosLibresActivo || !mounted || _speech.isListening) return;
     setState(() {
       _escuchando = true;
       _textoParcialVoz = '';
     });
 
     await _speech.listen(
+      localeId: _localeId,
       listenOptions: stt.SpeechListenOptions(
-        localeId: 'es_BO',
         partialResults: true,
         listenMode: stt.ListenMode.dictation,
       ),
